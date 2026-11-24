@@ -8,6 +8,7 @@ from django.views.decorators.vary import vary_on_headers
 from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView
 
 from accounts.permissions import RegularUserRequiredMixin
+from repositories.cache import public_version
 from repositories.services.registry.base import RegistryError
 from repositories.services.registry.factory import get_registry_client
 
@@ -209,6 +210,12 @@ class RepositoryListView(ListView):
 
         context["querystring"] = query_params.urlencode()
         context["selected_badges"] = self.request.GET.getlist("badge")
+        context["public_version"] = public_version()
+        context["is_default_search"] = not (
+            self.request.GET.get("q", "").strip()
+            or self.request.GET.get("official")
+            or self.request.GET.getlist("badge")
+        )
 
         return context
     

@@ -11,6 +11,7 @@ htmlcov/
 venv/
 env/
 docker/nginx/certs/
+redis/
 
 # Django
 db.sqlite3

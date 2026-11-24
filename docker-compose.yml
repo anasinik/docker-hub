@@ -72,6 +72,21 @@ services:
         ipv4_address: 172.30.0.2
       registry:
 
+  redis:
+      image: redis:7-alpine
+      container_name: dockerhub-redis
+      command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+      networks:
+        - backend
+      ports:
+        - "6379:6379"
+      volumes:
+      - ./redis/data:/data
+      healthcheck:
+        test: ["CMD", "redis-cli", "ping"]
+        interval: 5s
+        retries: 5
+
 volumes:
   es_data:
   registry_data:
