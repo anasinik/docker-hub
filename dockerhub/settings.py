@@ -104,6 +104,8 @@ REGISTRY_CLIENT_CLASS = os.environ.get(
 # localhost: on Windows localhost tries IPv6 first and every call waits ~2 s.
 REGISTRY_URL = os.environ.get("REGISTRY_URL", "http://127.0.0.1:5000")
 REGISTRY_TIMEOUT = float(os.environ.get("REGISTRY_TIMEOUT", "5"))
+# Host name Docker clients use (through NGINX), shown in docker push hints.
+REGISTRY_PUBLIC_HOST = os.environ.get("REGISTRY_PUBLIC_HOST", "registry.example.com")
 
 # Token authentication (/registry/token/). Service and issuer must match
 # auth.token in docker/registry/config.yml; the registry verifies tokens with

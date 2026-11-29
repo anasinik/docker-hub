@@ -1250,3 +1250,59 @@ a.button-danger {
     font-size: 0.75rem;
     white-space: pre-wrap;
 }
+
+/* Repository tags page (issue #27) */
+
+.tag-list-header h1 {
+    margin: 0;
+    font-size: 1.5rem;
+}
+
+.tag-list-back {
+    color: #1759a6;
+    font-family: monospace;
+    text-decoration: none;
+}
+
+.tag-list-back:hover {
+    text-decoration: underline;
+}
+
+.tag-filters input[type="search"] {
+    box-sizing: border-box;
+    min-width: 16rem;
+    padding: 0.5rem 0.625rem;
+    border: 1px solid #c3ccd6;
+    border-radius: 4px;
+    font: inherit;
+}
+
+.tag-size {
+    white-space: nowrap;
+}
+
+.tag-push-hint {
+    display: inline-block;
+    margin: 0.75rem 0 0;
+    padding: 0.5rem 0.75rem;
+    border-radius: 4px;
+    background: #fff;
+    font-size: 0.8rem;
+    text-align: left;
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+.view-all-tags {
+    display: inline-block;
+    margin-top: 1rem;
+    color: #1759a6;
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.view-all-tags:hover {
+    color: #123f7b;
+    text-decoration: underline;
+}

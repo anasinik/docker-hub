@@ -7,8 +7,9 @@ import logging
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import authenticate
-from django.db.models import Q, Case, Count, IntegerField, Value, When
+from django.db.models import F, Q, Case, Count, IntegerField, Value, When
 from django.http import JsonResponse
+from django.shortcuts import get_object_or_404
 from django.urls import reverse, reverse_lazy
 from django.utils.decorators import method_decorator
 from django.views import View
@@ -25,7 +26,7 @@ from repositories.services.registry.factory import get_registry_client
 from repositories.services.registry.sync import SyncNotConfiguredError, get_sync_client, sync_repository
 
 from .forms import RepositoryDeleteForm, RepositoryForm, RepositorySettingsForm
-from .models import Repository, Visibility
+from .models import Repository, Tag, Visibility
 
 logger = logging.getLogger(__name__)
 
@@ -268,7 +269,9 @@ class RepositoryDetailView(DetailView):
 
         # Tags are synced from the registry on push (RegistryEventsView), so
         # the page does not call the registry.
-        context["tags"] = self.object.tags.all()
+        # Only the newest tags; the full list is on the tags page (issue #27).
+        context["tags"] = self.object.tags.all()[:DETAIL_TAG_LIMIT]
+        context["tag_count"] = self.object.tags.count()
 
         user = self.request.user
         context["is_starred"] = (
@@ -276,6 +279,85 @@ class RepositoryDetailView(DetailView):
             and self.object.starred_by.filter(pk=user.pk).exists()
         )
 
+        return context
+
+
+DETAIL_TAG_LIMIT = 5
+
+# Allowed values of the "sort" parameter on the tags page: (label, ordering).
+# Every ordering ends with a unique key (tag names are unique per repository),
+# so pages never repeat or skip tags.
+TAG_SORT_OPTIONS = {
+    "newest": ("Newest", ("-pushed_at", "name")),
+    "oldest": ("Oldest", ("pushed_at", "name")),
+    "name": ("Name (A-Z)", ("name",)),
+    "-name": ("Name (Z-A)", ("-name",)),
+    "size": ("Largest first", (F("size").desc(nulls_last=True), "name")),
+}
+DEFAULT_TAG_SORT = "newest"
+
+
+def normalize_tag_sort(value):
+    """Return ``value`` if it is an allowed sort, otherwise the default."""
+    return value if value in TAG_SORT_OPTIONS else DEFAULT_TAG_SORT
+
+
+def visible_repositories(user):
+    """Repositories ``user`` may view: public ones, and their own private ones.
+
+    The same rules as ``RepositoryDetailView``; others get 404, so a private
+    repository does not reveal that it exists.
+    """
+    queryset = Repository.objects.select_related("owner")
+    if user.is_authenticated:
+        return queryset.filter(Q(visibility=Visibility.PUBLIC) | Q(owner=user))
+    return queryset.filter(visibility=Visibility.PUBLIC)
+
+
+@method_decorator(vary_on_headers("HX-Request", "HX-History-Restore-Request"), name="dispatch")
+class RepositoryTagListView(ListView):
+    """All tags of a repository, filtered by name (``q``) and sorted (``sort``).
+
+    Tags come from the ``Tag`` table (synced on push), so the page does not
+    call the registry.
+    """
+
+    template_name = "repositories/tag_list.html"
+    context_object_name = "tags"
+    paginate_by = 25
+
+    def get_template_names(self):
+        is_htmx = self.request.headers.get("HX-Request") == "true"
+        is_history_restore = self.request.headers.get("HX-History-Restore-Request") == "true"
+
+        if is_htmx and not is_history_restore:
+            return ["repositories/partials/tag_content.html"]
+
+        return [self.template_name]
+
+    def get_queryset(self):
+        self.repository = get_object_or_404(visible_repositories(self.request.user), pk=self.kwargs["pk"])
+        self.query = self.request.GET.get("q", "").strip()
+        self.sort = normalize_tag_sort(self.request.GET.get("sort", ""))
+
+        queryset = Tag.objects.filter(repository=self.repository)
+        if self.query:
+            queryset = queryset.filter(name__icontains=self.query)
+        return queryset.order_by(*TAG_SORT_OPTIONS[self.sort][1])
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+
+        query_params = self.request.GET.copy()
+        query_params.pop("page", None)
+
+        context["repository"] = self.repository
+        context["query"] = self.query
+        context["sort"] = self.sort
+        context["sort_options"] = [(value, label) for value, (label, _) in TAG_SORT_OPTIONS.items()]
+        context["querystring"] = query_params.urlencode()
+        context["total_tags"] = self.repository.tags.count()
+        context["registry_host"] = settings.REGISTRY_PUBLIC_HOST
         return context
 
 
