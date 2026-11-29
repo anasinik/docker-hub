@@ -120,7 +120,7 @@
             </div>
 
             <span class="tag-count">
-                {{ tags|length }} tags
+                {{ tag_count }} tag{{ tag_count|pluralize }}
             </span>
         </div>
 
@@ -163,6 +163,10 @@
                     </tbody>
                 </table>
             </div>
+
+            <a href="{% url 'repositories:tags' repository.pk %}" class="view-all-tags">
+                View all tags
+            </a>
 
         {% else %}
             <div class="detail-message empty-tags">

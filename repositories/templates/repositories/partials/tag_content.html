@@ -1,0 +1,107 @@
+<div
+    id="tag-content"
+    hx-boost="true"
+    hx-target="#tag-content"
+    hx-swap="outerHTML"
+    hx-push-url="true"
+>
+    {% if total_tags %}
+        <form method="get" action="{{ request.path }}" class="repository-filters tag-filters">
+            <input
+                type="search"
+                name="q"
+                value="{{ query }}"
+                placeholder="Filter by tag name"
+                aria-label="Filter by tag name"
+            >
+
+            {# Sorting refreshes the list at once; Apply is for the name filter. #}
+            <select
+                name="sort"
+                aria-label="Sort tags"
+                hx-get="{{ request.path }}"
+                hx-include="closest form"
+                hx-trigger="change"
+            >
+                {% for value, label in sort_options %}
+                    <option value="{{ value }}" {% if value == sort %}selected{% endif %}>
+                        {{ label }}
+                    </option>
+                {% endfor %}
+            </select>
+
+            <button type="submit" class="button-primary">
+                Apply
+            </button>
+
+            {% if query %}
+                <a href="{{ request.path }}?sort={{ sort|urlencode }}" class="filter-clear">
+                    Clear filters
+                </a>
+            {% endif %}
+        </form>
+    {% endif %}
+
+    {% if tags %}
+        <div class="tags-table-wrapper">
+            <table class="tags-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Tag</th>
+                        <th scope="col">Digest</th>
+                        <th scope="col">Size</th>
+                        <th scope="col">Last pushed</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    {% for tag in tags %}
+                        <tr>
+                            <td>
+                                <span class="tag-name">{{ tag.name }}</span>
+                            </td>
+
+                            <td>
+                                <code class="tag-digest" title="{{ tag.digest }}">{{ tag.digest|slice:":19" }}</code>
+                            </td>
+
+                            <td class="tag-size">
+                                {% if tag.size is not None %}
+                                    {{ tag.size|filesizeformat }}
+                                {% else %}
+                                    -
+                                {% endif %}
+                            </td>
+
+                            <td class="tag-date">
+                                {{ tag.pushed_at|date:"M j, Y H:i" }}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        {% include "partials/pagination.html" with content_id="#tag-content" pagination_label="Tag pages" %}
+
+    {% elif total_tags %}
+        <div class="detail-message empty-tags">
+            <span class="empty-tags-icon" aria-hidden="true">▦</span>
+            <strong>No tags match</strong>
+            <p>No tag name contains "{{ query }}".</p>
+            <p>
+                <a href="{{ request.path }}?sort={{ sort|urlencode }}" class="filter-clear">
+                    Clear filters
+                </a>
+            </p>
+        </div>
+
+    {% else %}
+        <div class="detail-message empty-tags">
+            <span class="empty-tags-icon" aria-hidden="true">▦</span>
+            <strong>No tags yet</strong>
+            <p>Tags are added by pushing an image:</p>
+            <pre class="tag-push-hint"><code>docker push {{ registry_host }}/{{ repository.registry_path }}:&lt;tag&gt;</code></pre>
+        </div>
+    {% endif %}
+</div>
