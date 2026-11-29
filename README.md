@@ -121,6 +121,9 @@ in the header (`/accounts/profile/`). It shows the username, name, email, role,
 date joined and, for regular users, the publisher badge and the image namespace
 (`username/<repository>`).
 
+First and last name are optional; they can be entered at sign-up (and by the
+super admin when registering an administrator) or later on the profile.
+
 "Edit profile" (`/accounts/profile/edit/`) changes the first name, last name and
 email. The username cannot be changed, because it is the namespace of the user's
 repositories and images; role and badge are set by administrators. The email is

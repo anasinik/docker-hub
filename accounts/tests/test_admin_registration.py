@@ -39,6 +39,14 @@ class AdminRegistrationFormTests(TestCase):
         self.assertTrue(admin.password_change_required)
         self.assertTrue(admin.check_password(INITIAL_PASSWORD))
 
+    def test_name_is_saved(self):
+        form = AdminRegistrationForm(data=registration_data(first_name="Ana", last_name="Admin"))
+
+        self.assertTrue(form.is_valid(), form.errors)
+        admin = form.save()
+        admin.refresh_from_db()
+        self.assertEqual(admin.get_full_name(), "Ana Admin")
+
     def test_posted_role_is_ignored(self):
         form = AdminRegistrationForm(data=registration_data(role=Role.SUPER_ADMIN))
 
