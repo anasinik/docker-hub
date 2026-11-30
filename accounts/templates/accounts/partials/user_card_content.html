@@ -14,6 +14,12 @@
     {% endif %}
 </div>
 
+{% with full_name=account.get_full_name %}
+    {% if full_name %}
+        <p class="user-card-fullname">{{ full_name }}</p>
+    {% endif %}
+{% endwith %}
+
 <p class="repo-card-description user-card-email">
     {{ account.email|default:"No email address provided." }}
 </p>

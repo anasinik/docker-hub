@@ -3,6 +3,7 @@ import logging
 from django.contrib import messages
 from django.contrib.auth import login
 from django.db.models import Q, Case, Count, IntegerField, OuterRef, Subquery, Value, When
+from django.db.models.functions import Concat
 from django.http import QueryDict
 from django.utils.decorators import method_decorator
 from django.views.decorators.vary import vary_on_headers
@@ -228,9 +229,12 @@ class UserSearchView(AdminRequiredMixin, ListView):
         query = self.get_search_params().get("q", "").strip()
 
         if query:
-            queryset = queryset.filter(
-                Q(username__icontains=query) |
-                Q(email__icontains=query)
+            queryset = queryset.annotate(
+              search_name=Concat("first_name", Value(" "), "last_name")  
+            ).filter(
+                Q(username__icontains=query)
+                | Q(email__icontains=query)
+                | Q(search_name__icontains=query)
             ).annotate(
                 text_score=Case(
                     When(username__iexact=query, then=Value(100)),
