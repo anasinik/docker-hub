@@ -1,0 +1,50 @@
+# Keep secrets, local data and tooling out of the image (and the build context).
+
+# Git and CI
+.git/
+.github/
+.gitattributes
+.gitignore
+
+# Python
+**/__pycache__/
+**/*.py[cod]
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Secrets: environment, super admin password, TLS certificates, registry token key
+.env
+.env.*
+secrets/
+docker/nginx/
+docker/registry/
+
+# Local data
+db.sqlite3
+db.sqlite3-journal
+staticfiles/
+media/
+logs/
+*.log
+*.log.*
+
+# Not needed at runtime
+docs/
+Dockerfile
+.dockerignore
+docker-compose.yml
+
+# IDE / OS
+.idea/
+.vscode/
+.claude/
+*.swp
+.DS_Store
+Thumbs.db

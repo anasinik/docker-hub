@@ -49,3 +49,44 @@ jobs:
 
       - name: Run unit and integration tests
         run: python manage.py test --noinput -v 2
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v5
+
+      - name: Build image
+        run: docker build -t dockerhub-app:ci .
+
+      # Standalone container (SQLite): the entrypoint must migrate, collect
+      # static files and create the super admin, then Gunicorn must answer.
+      - name: Start container
+        run: >
+          docker run -d --name app -p 8000:8000
+          -e DJANGO_SECRET_KEY=ci-only-not-a-real-secret
+          dockerhub-app:ci
+
+      - name: Wait for the health check
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/health/; then exit 0; fi
+            if [ "$(docker inspect --format '{{.State.Running}}' app)" != "true" ]; then break; fi
+            sleep 2
+          done
+          echo "The app did not become healthy." >&2
+          exit 1
+
+      - name: Check the running container
+        run: |
+          curl -fsS -o /dev/null http://127.0.0.1:8000/
+          docker exec app python /app/docker/app/healthcheck.py
+          docker exec app test -s /app/secrets/superadmin_password.txt
+          test "$(docker exec app id -un)" = "app"
+
+      - name: Show container logs
+        if: always()
+        run: docker logs app || true
