@@ -50,7 +50,7 @@ jobs:
           images: ${{ vars.DOCKERHUB_USERNAME }}/dockerhub-app
           flavor: latest=false
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
             type=sha,enable=${{ github.ref_type == 'branch' }}
             type=match,pattern=^v(.+)$,group=1
 
