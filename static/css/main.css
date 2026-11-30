@@ -1251,6 +1251,38 @@ a.button-danger {
     white-space: pre-wrap;
 }
 
+/* Profile */
+
+.profile-details {
+    display: grid;
+    grid-template-columns: minmax(7rem, max-content) minmax(0, 1fr);
+    gap: 0.75rem 1.5rem;
+    margin: 1.5rem 0;
+}
+
+.profile-details dt {
+    color: #5f6b7a;
+    font-weight: 600;
+}
+
+.profile-details dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.profile-details code {
+    padding: 0.125rem 0.375rem;
+    border-radius: 4px;
+    background: #eef2f6;
+}
+
+.profile-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1rem;
+}
+
 /* Repository tags page (issue #27) */
 
 .tag-list-header h1 {

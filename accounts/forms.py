@@ -45,12 +45,13 @@ class SignUpForm(BaseUserCreationForm):
     """Self-registration of regular users.
 
     The form deliberately has no ``role`` field: everyone who signs up becomes a
-    regular user, and a ``role`` sent in the request is ignored.
+    regular user, and a ``role`` sent in the request is ignored. First and last
+    name are optional, the same fields as on the profile (``ProfileForm``).
     """
 
     class Meta(BaseUserCreationForm.Meta):
         model = User
-        fields = ("username", "email")
+        fields = ("username", "email", "first_name", "last_name")
 
     # Reserved names (see RESERVED_USERNAMES) are refused here; admins
     # registered by the super admin may use them.
@@ -60,6 +61,10 @@ class SignUpForm(BaseUserCreationForm):
         super().__init__(*args, **kwargs)
         self.fields["email"].widget.attrs["autocomplete"] = "email"
         self.fields["username"].widget.attrs["autocomplete"] = "username"
+        self.fields["first_name"].widget.attrs["autocomplete"] = "given-name"
+        self.fields["last_name"].widget.attrs["autocomplete"] = "family-name"
+        for name in ("first_name", "last_name"):
+            self.fields[name].help_text = "Optional."
 
     def clean_username(self):
         username = self.cleaned_data["username"].strip().lower()
@@ -102,6 +107,32 @@ class AdminRegistrationForm(SignUpForm):
         if commit:
             user.save()
         return user
+
+class ProfileForm(forms.ModelForm):
+    """The signed-in user edits their own name and email.
+
+    The username cannot be changed: it is the namespace of the user's
+    repositories (``alice/my-app``) and of their images in the registry. Role
+    and badge are managed by administrators, so they are not fields here.
+    """
+
+    class Meta:
+        model = User
+        fields = ("first_name", "last_name", "email")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["email"].max_length = EMAIL_MAX_LENGTH
+        self.fields["email"].widget.attrs["autocomplete"] = "email"
+        self.fields["first_name"].widget.attrs["autocomplete"] = "given-name"
+        self.fields["last_name"].widget.attrs["autocomplete"] = "family-name"
+
+    def clean_email(self):
+        email = self.cleaned_data["email"].strip().lower()
+        if User.objects.filter(email__iexact=email).exclude(pk=self.instance.pk).exists():
+            raise ValidationError("A user with this email already exists.", code="unique")
+        return email
+
 
 class AccountPasswordChangeForm(PasswordChangeForm):
     """Change the password with the current one; the new one must be different.

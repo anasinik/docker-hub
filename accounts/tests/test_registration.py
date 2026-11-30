@@ -50,6 +50,33 @@ class SignUpViewTests(TestCase):
         self.assertTrue(user.check_password(PASSWORD))
         self.assertContains(response, "Welcome, alice! Your account has been created.")
 
+    def test_sign_up_page_has_optional_name_fields(self):
+        response = self.client.get(self.url)
+
+        self.assertContains(response, 'name="first_name"')
+        self.assertContains(response, 'name="last_name"')
+
+    def test_sign_up_saves_name(self):
+        self.post_sign_up(first_name="  Alice ", last_name="Smith")
+
+        user = User.objects.get(username="alice")
+        self.assertEqual(user.first_name, "Alice")
+        self.assertEqual(user.last_name, "Smith")
+        self.assertEqual(user.get_full_name(), "Alice Smith")
+
+    def test_name_is_optional(self):
+        self.post_sign_up(first_name="", last_name="")
+
+        user = User.objects.get(username="alice")
+        self.assertEqual(user.first_name, "")
+        self.assertEqual(user.last_name, "")
+
+    def test_too_long_name_is_rejected(self):
+        response = self.post_sign_up(first_name="a" * 151)
+
+        self.assertIn("first_name", response.context["form"].errors)
+        self.assertFalse(User.objects.filter(username="alice").exists())
+
     def test_user_is_logged_in_after_sign_up(self):
         self.post_sign_up()
 
