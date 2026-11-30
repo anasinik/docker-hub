@@ -606,3 +606,32 @@ python manage.py test --noinput
 The project follows GitFlow: `main` holds releases, `develop` is the integration
 branch, and every change is made on a `feature-<name>` or `bugfix-<name>` branch
 linked to exactly one GitHub issue and merged into `develop` through a pull request.
+
+## Releases
+
+The CD workflow ([.github/workflows/cd.yml](.github/workflows/cd.yml)) runs the
+same checks as CI. Only if they pass, it pushes the image to Docker Hub as
+`<username>/dockerhub-app`:
+
+| Event | Image tags |
+| --- | --- |
+| Push to `main` | `latest`, `sha-<commit>` |
+| Version tag on `main`, e.g. `v0.2` or `v0.2.1` | `0.2` or `0.2.1` |
+
+To release a version, merge `develop` into `main` through a pull request, then
+publish a GitHub release with a new tag on `main`. A tag on a commit that is not
+on `main` is not published.
+
+The workflow needs these in the repository settings ("Secrets and variables" >
+"Actions"):
+
+| Name | Kind | Value |
+| --- | --- | --- |
+| `DOCKERHUB_USERNAME` | Variable | Docker Hub username |
+| `DOCKERHUB_TOKEN` | Secret | Docker Hub access token with Read & Write permission |
+
+Use a published image instead of building one:
+
+```bash
+docker pull <username>/dockerhub-app:latest
+```
