@@ -1338,3 +1338,12 @@ a.button-danger {
     color: #123f7b;
     text-decoration: underline;
 }
+
+.profile-starred {
+    margin-top: 2.5rem;
+}
+
+.profile-starred .section-header h2 {
+    margin: 0;
+    font-size: 1.25rem;
+}

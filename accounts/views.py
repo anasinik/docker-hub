@@ -2,7 +2,7 @@ import logging
 
 from django.contrib import messages
 from django.contrib.auth import login
-from django.db.models import Q, Case, IntegerField, Value, When
+from django.db.models import Q, Case, Count, IntegerField, OuterRef, Subquery, Value, When
 from django.http import QueryDict
 from django.utils.decorators import method_decorator
 from django.views.decorators.vary import vary_on_headers
@@ -13,6 +13,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.views.generic import FormView, ListView, TemplateView, UpdateView, View
 
 from accounts.permissions import AdminRequiredMixin, SuperAdminRequiredMixin
+from repositories.models import Repository, RepositoryStar, Visibility
 
 from .forms import (
     AccountPasswordChangeForm,
@@ -92,11 +93,35 @@ class AccountPasswordChangeView(PasswordChangeView):
         return response
 
 
-class ProfileView(LoginRequiredMixin, TemplateView):
+class ProfileView(LoginRequiredMixin, ListView):
     """Every signed-in user sees their own profile; there are no profile pages of other users."""
 
     template_name = "accounts/profile.html"
+    context_object_name = "starred_repositories"
+    paginate_by = 12
+    
+    def get_queryset(self):
+        user = self.request.user
+        if not user.is_regular_user:
+            return Repository.objects.none()
 
+        user_stars = RepositoryStar.objects.filter(user=user)
+        return (
+            Repository.objects
+            .filter(
+                pk__in=user_stars.values("repository_id"),
+                visibility=Visibility.PUBLIC
+            )
+            .select_related("owner")
+            .annotate(
+                star_count=Count("starred_by", distinct=True),
+                starred_at=Subquery(
+                    user_stars.filter(repository=OuterRef("pk")).values("created_at")[:1]
+                ),
+            )
+            .order_by("-starred_at", "-pk")
+        )
+    
 
 class ProfileUpdateView(LoginRequiredMixin, UpdateView):
     """The signed-in user edits their name and email (``ProfileForm``)."""
