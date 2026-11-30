@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+
+{% block title %}
+    Tags |
+    {% if repository.is_official %}
+        {{ repository.name }}
+    {% else %}
+        {{ repository.owner.username }}/{{ repository.name }}
+    {% endif %} | Docker Hub
+{% endblock %}
+
+{% block content %}
+<main class="repository-detail">
+    <section class="detail-section" aria-labelledby="tags-title">
+        <div class="section-heading tag-list-header">
+            <div>
+                <h1 id="tags-title">Tags</h1>
+                <p>
+                    <a href="{% url 'repositories:detail' repository.pk %}" class="tag-list-back">
+                        {% if repository.is_official %}
+                            {{ repository.name }}
+                        {% else %}
+                            {{ repository.owner.username }}/{{ repository.name }}
+                        {% endif %}
+                    </a>
+                </p>
+            </div>
+
+            <span class="tag-count">
+                {{ total_tags }} tag{{ total_tags|pluralize }}
+            </span>
+        </div>
+
+        {% include "repositories/partials/tag_content.html" %}
+    </section>
+</main>
+{% endblock %}

@@ -49,6 +49,7 @@ The app is then available at http://127.0.0.1:8000/:
 | Register administrator (super admin) | http://127.0.0.1:8000/accounts/admins/new/ |
 | My repositories (regular users) | http://127.0.0.1:8000/repositories/ |
 | Create repository (regular users) | http://127.0.0.1:8000/repositories/new/ |
+| Repository tags | http://127.0.0.1:8000/repositories/&lt;id&gt;/tags/ |
 | Repository settings (owner) | http://127.0.0.1:8000/repositories/&lt;id&gt;/settings/ |
 | Delete repository (owner) | http://127.0.0.1:8000/repositories/&lt;id&gt;/delete/ |
 | Django admin | http://127.0.0.1:8000/admin/ |
@@ -150,6 +151,17 @@ Regular users see all their own repositories, public and private, at
 update, 12 per page, and shows each repository's star count. After creating a
 repository, the user is redirected to this list.
 
+All tags of a repository are listed at `/repositories/<id>/tags/` ("View all
+tags" on the repository page, which shows only the 5 newest). The same users
+can open it as the repository page: everyone for public repositories, only the
+owner for private ones (others get 404). Tags are added only by `docker push`.
+The list shows 25 tags per page and can be:
+
+- filtered by part of the tag name (`q`, case-insensitive);
+- sorted with `sort`: `newest` (default, by last push), `oldest`, `name` (A-Z),
+  `-name` (Z-A) or `size` (largest first, tags without a size last). Changing
+  the sort refreshes the list at once; unknown values fall back to `newest`.
+
 The owner can change a repository's description and visibility at
 `/repositories/<id>/settings/` (the "Settings" button on the repository page).
 The name cannot be changed, because it is part of the image path. Other users
@@ -190,6 +202,7 @@ for the full list.
 | `REGISTRY_PORT` | `5000` | Host port of the registry container (`docker compose`) |
 | `REGISTRY_URL` | `http://127.0.0.1:5000` | Registry address (`http://registry:5000` inside compose); `localhost` is ~2 s slower per call on Windows (IPv6 first) |
 | `REGISTRY_TIMEOUT` | `5` | Seconds to wait for the registry |
+| `REGISTRY_PUBLIC_HOST` | `registry.example.com` | Registry host name Docker clients use (through NGINX), shown in `docker push` hints |
 | `REGISTRY_CLIENT_CLASS` | `...mock.MockRegistryClient` | Registry client; `repositories.services.registry.http.HttpRegistryClient` uses the real registry |
 | `REGISTRY_TOKEN_REALM` | `http://host.docker.internal:8000/registry/token/` | Token endpoint address the Docker daemon calls (`docker compose`) |
 | `REGISTRY_TOKEN_SERVICE` | `dockerhub-registry` | Token audience; must match `auth.token.service` in `docker/registry/config.yml` |
