@@ -2,11 +2,18 @@
 
 import os
 
-# NGINX proxies to django:8000 (docker/nginx/nginx.conf).
+
+def env_int(name, default):
+    """Integer from the environment; unset or empty (``NAME=``) means ``default``."""
+    return int(os.environ.get(name) or default)
+
+
+# NGINX proxies to django:8000 (docker/nginx/nginx.conf). The port is also in
+# docker/app/healthcheck.py and the Dockerfile (EXPOSE); change them together.
 bind = "0.0.0.0:8000"
-workers = int(os.environ.get("GUNICORN_WORKERS", "3"))
+workers = env_int("GUNICORN_WORKERS", 3)
 # The registry webhook syncs tags with a few registry calls (REGISTRY_TIMEOUT each).
-timeout = int(os.environ.get("GUNICORN_TIMEOUT", "60"))
+timeout = env_int("GUNICORN_TIMEOUT", 60)
 
 # Gunicorn's own messages go to stderr (docker logs). No access log:
 # RequestLoggingMiddleware already logs every request.

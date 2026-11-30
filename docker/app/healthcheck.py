@@ -3,12 +3,17 @@
 The request uses a host name from DJANGO_ALLOWED_HOSTS, so Django does not
 reject it with 400 when "localhost" is not allowed (production settings).
 Only the standard library is used; the image has no curl.
+
+Only containers that run Gunicorn answer it. Disable the check for containers
+that run other commands: "docker run --no-healthcheck" or, in compose,
+"healthcheck: disable: true".
 """
 
 import os
 import sys
 import urllib.request
 
+# Port of Gunicorn's bind in docker/app/gunicorn.conf.py; change them together.
 URL = "http://127.0.0.1:8000/health/"
 
 

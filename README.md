@@ -75,7 +75,7 @@ Before Gunicorn starts, the container ([docker/app/entrypoint.sh](docker/app/ent
 3. creates the super admin on the first start (see "Setup (super admin)").
 
 All three are safe to repeat on every start. Other commands skip them, for
-example `docker run --rm dockerhub-app python manage.py ship_logs`.
+example `docker run --rm --no-healthcheck dockerhub-app python manage.py check`.
 
 Without other settings the container uses SQLite (`UKS_TEST_DB=ON`). The image
 sets `DJANGO_DEBUG=False`, so `DJANGO_SECRET_KEY` must be set. Gunicorn does not
@@ -103,8 +103,11 @@ authentication"). `.env`, certificates, the database and logs are excluded by
 [.dockerignore](.dockerignore).
 
 The container reports its health to Docker by calling `/health/`
-([docker/app/healthcheck.py](docker/app/healthcheck.py)). CI builds the image
-and checks a running container on every pull request.
+([docker/app/healthcheck.py](docker/app/healthcheck.py)). Only Gunicorn answers
+it, so a long-running container with another command (for example
+`ship_logs --interval`) would be marked unhealthy: start it with
+`--no-healthcheck`, or set `healthcheck: disable: true` for that compose service.
+CI builds the image and checks a running container on every pull request.
 
 ## Setup (super admin)
 

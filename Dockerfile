@@ -36,8 +36,11 @@ RUN mkdir -p data logs secrets staticfiles \
 
 USER app
 
+# Same port as gunicorn.conf.py and healthcheck.py.
 EXPOSE 8000
 
+# Only Gunicorn answers it: containers running other commands (e.g. ship_logs)
+# need "docker run --no-healthcheck" or "healthcheck: disable: true" in compose.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD ["python", "/app/docker/app/healthcheck.py"]
 
