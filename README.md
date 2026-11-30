@@ -21,7 +21,7 @@ docker/         Configuration of the docker containers
 
 - Python 3.12+
 - PostgreSQL and Redis only for the production setup (`UKS_TEST_DB=OFF`)
-- Docker, only for Elasticsearch (log analytics), Nginx, and the container registry; tests do not need it
+- Docker, for the app image (see "Docker image"), Elasticsearch (log analytics), Nginx, and the container registry; tests do not need it
 
 ## Local development
 
@@ -54,6 +54,60 @@ The app is then available at http://127.0.0.1:8000/:
 | Delete repository (owner) | http://127.0.0.1:8000/repositories/&lt;id&gt;/delete/ |
 | Django admin | http://127.0.0.1:8000/admin/ |
 | Health check | http://127.0.0.1:8000/health/ |
+
+## Docker image
+
+The app runs in a container built from the [Dockerfile](Dockerfile): Python
+3.12, Gunicorn on port 8000, as the non-root user `app`.
+
+```bash
+docker build -t dockerhub-app .
+docker run -d --name dockerhub-app -p 8000:8000 \
+  -e DJANGO_SECRET_KEY=<secret> \
+  -v dockerhub-data:/app/data -v dockerhub-secrets:/app/secrets \
+  dockerhub-app
+```
+
+Before Gunicorn starts, the container ([docker/app/entrypoint.sh](docker/app/entrypoint.sh)):
+
+1. applies the migrations,
+2. copies the static files to `/app/staticfiles`,
+3. creates the super admin on the first start (see "Setup (super admin)").
+
+All three are safe to repeat on every start. Other commands skip them, for
+example `docker run --rm --no-healthcheck dockerhub-app python manage.py check`.
+
+Without other settings the container uses SQLite (`UKS_TEST_DB=ON`). The image
+sets `DJANGO_DEBUG=False`, so `DJANGO_SECRET_KEY` must be set. Gunicorn does not
+serve static files: pages have no CSS until NGINX serves `/app/staticfiles`.
+Check that it runs with http://localhost:8000/health/.
+
+Read the super admin's initial password:
+
+```bash
+docker exec dockerhub-app cat /app/secrets/superadmin_password.txt
+```
+
+Writable directories in the container (everything else is read-only for `app`):
+
+| Path | Contents |
+| --- | --- |
+| `/app/data` | SQLite database |
+| `/app/logs` | `app.log` and `app.json.log` |
+| `/app/secrets` | Super admin password file |
+| `/app/staticfiles` | Static files for NGINX (`collectstatic`) |
+
+The registry token key is not in the image. To use `docker login`, mount it
+read-only at `/app/docker/registry/auth/token.key` (see "Registry
+authentication"). `.env`, certificates, the database and logs are excluded by
+[.dockerignore](.dockerignore).
+
+The container reports its health to Docker by calling `/health/`
+([docker/app/healthcheck.py](docker/app/healthcheck.py)). Only Gunicorn answers
+it, so a long-running container with another command (for example
+`ship_logs --interval`) would be marked unhealthy: start it with
+`--no-healthcheck`, or set `healthcheck: disable: true` for that compose service.
+CI builds the image and checks a running container on every pull request.
 
 ## Setup (super admin)
 
@@ -185,6 +239,9 @@ for the full list.
 | `DJANGO_SECRET_KEY` | insecure dev key | Must be set in production |
 | `DJANGO_DEBUG` | `True` | Set to `False` in production |
 | `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1` | Comma-separated host names |
+| `DJANGO_SQLITE_PATH` | `<project>/db.sqlite3` | SQLite file when `UKS_TEST_DB=ON` (`/app/data/db.sqlite3` in the Docker image) |
+| `GUNICORN_WORKERS` | `3` | Gunicorn worker processes (Docker image) |
+| `GUNICORN_TIMEOUT` | `60` | Seconds before Gunicorn restarts a worker stuck on a request (Docker image) |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, `POSTGRES_PORT` | | PostgreSQL connection |
 | `REDIS_URL` | `redis://redis:6379/0` | Redis cache location |
 | `SUPER_ADMIN_USERNAME` | `superadmin` | Username of the super admin created by `setup_super_admin` |
