@@ -4,7 +4,7 @@ name: CD
 # tag v1.2:  tests -> image -> Docker Hub as "1.2"
 on:
   push:
-    branches: [main]
+    branches: [main, feature-cd-release] # TEMP
     tags:
       - "v[0-9]+.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+"
