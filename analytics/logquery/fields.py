@@ -3,9 +3,11 @@
 Every field checks its operator and value (semantics) and builds the query clause:
 
     level:error             -> {"term": {"level": "ERROR"}}
-    message:timeout         -> {"match": {"message": "timeout"}}
+    message:timeout         -> {"match": {"message": {"query": "timeout", "operator": "and"}}}
     message:"timed out"     -> {"match_phrase": {"message": "timed out"}}
     http_status>=500        -> {"range": {"http_status": {"gte": 500}}}
+
+Only message is scored (relevance); the translator gives the other fields a constant score.
 """
 
 from datetime import datetime, timedelta
@@ -23,6 +25,7 @@ class Field:
     """A field that only supports ":" with an exact value (Elasticsearch keyword field)."""
 
     operators = (EQUALS,)
+    scored = False  # True when the field decides the relevance of a hit
 
     def __init__(self, name):
         self.name = name
@@ -46,6 +49,13 @@ class LevelField(Field):
         return level
 
 
+class UsernameField(Field):
+    # usernames are stored in lowercase (see accounts.identifiers)
+
+    def clean(self, value):
+        return super().clean(value).lower()
+
+
 class LoggerField(Field):
     # Python loggers form a hierarchy: logger:repositories also finds "repositories.views"
 
@@ -66,15 +76,24 @@ class MessageField(Field):
     # full-text field: a word may occur anywhere, "quoted words" must occur together as a phrase;
     # both are scored, so the results can be sorted by relevance
 
+    scored = True
+
     def to_query(self, operator, value, quoted):
         text = self.clean(value.strip())
-        query_type = "match_phrase" if quoted else "match"
-        return {query_type: {self.name: text}}
+        if quoted:
+            return {"match_phrase": {self.name: text}}
+        # "connection-timeout" is analyzed into two words: both must occur (like the simple search)
+        return {"match": {self.name: {"query": text, "operator": "and"}}}
 
 
 class IntegerField(Field):
 
     operators = (EQUALS, *COMPARISONS)
+
+    def __init__(self, name, minimum, maximum):
+        super().__init__(name)
+        self.minimum = minimum
+        self.maximum = maximum
 
     def to_query(self, operator, value, quoted):
         number = self.clean(value)
@@ -84,9 +103,13 @@ class IntegerField(Field):
 
     def clean(self, value):
         try:
-            return int(value)
+            number = int(value)
         except ValueError:
             raise ValueError(f'"{self.name}" needs a whole number, not "{value}"') from None
+        # a number outside the Elasticsearch field type would make the whole search fail
+        if not self.minimum <= number <= self.maximum:
+            raise ValueError(f'"{self.name}" must be between {self.minimum} and {self.maximum}')
+        return number
 
 
 class TimestampField(Field):
@@ -104,7 +127,10 @@ class TimestampField(Field):
         if whole_day and operator in ("<=", ">"):
             # "up to and including the day" = "before the next day starts", and
             # "after the day" = "from the next day on"
-            moment += timedelta(days=1)
+            try:
+                moment += timedelta(days=1)
+            except OverflowError:  # there is no day after 9999-12-31
+                raise ValueError(f'"{value}" is too far in the future') from None
             operator = "<" if operator == "<=" else ">="
 
         moment = timezone.make_aware(moment, timezone.get_current_timezone())
@@ -132,8 +158,8 @@ FIELDS = {
         LevelField("level"),
         MessageField("message"),
         LoggerField("logger"),
-        Field("username"),
-        IntegerField("http_status"),
+        UsernameField("username"),
+        IntegerField("http_status", minimum=100, maximum=599),
         TimestampField("timestamp"),
     )
 }

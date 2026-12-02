@@ -132,6 +132,13 @@ class Parser:
             raise self._error(f'Expected a value after "{field.value}{operator.value}", found {describe(value)}')
         self._advance()
 
+        if self._peek().type is TokenType.OP:
+            # timestamp>=2027-01-10T08:00 is read as ...T08 followed by ":" and "00"
+            raise self._error(
+                f'A value with "{self._peek().value}" must be in quotes, e.g. timestamp>="2027-01-10 08:00"',
+                value,
+            )
+
         self.conditions += 1
         if self.conditions > MAX_CONDITIONS:
             raise self._error(f"The query has more than {MAX_CONDITIONS} conditions", field)

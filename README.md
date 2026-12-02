@@ -422,8 +422,9 @@ translator) into an Elasticsearch `bool` query:
 ```python
 from analytics.logquery import QuerySyntaxError, parse_query
 
-parse_query('level:ERROR AND message:timeout')
-# {'bool': {'must': [{'term': {'level': 'ERROR'}}, {'match': {'message': 'timeout'}}]}}
+parse_query('level:ERROR AND message:"timed out"')
+# {'bool': {'must': [{'constant_score': {'filter': {'term': {'level': 'ERROR'}}}},
+#                    {'match_phrase': {'message': 'timed out'}}]}}
 ```
 
 Invalid queries raise `QuerySyntaxError` with a message and a position. The

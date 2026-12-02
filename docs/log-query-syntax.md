@@ -37,13 +37,18 @@ spaces around the operator (`http_status >= 500`).
 | Field | Operators | Value | Elasticsearch |
 | --- | --- | --- | --- |
 | `level` | `:` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` (any case) | `term` |
-| `message` | `:` | a word: occurs anywhere in the message; `"a phrase"`: the words occur together | `match` / `match_phrase`, scored |
+| `message` | `:` | a word: occurs anywhere in the message; `"a phrase"`: the words occur together | `match` (`operator: and`) / `match_phrase`, scored |
 | `logger` | `:` | logger name; `repositories` also finds `repositories.views` | `term` + `prefix` |
-| `username` | `:` | user who sent the request | `term` |
-| `http_status` | `:` `>` `>=` `<` `<=` | whole number | `term` / `range` |
+| `username` | `:` | user who sent the request (any case, usernames are lowercase) | `term` |
+| `http_status` | `:` `>` `>=` `<` `<=` | whole number from 100 to 599 | `term` / `range` |
 | `timestamp` | `>` `>=` `<` `<=` | `YYYY-MM-DD` or `"YYYY-MM-DD HH:MM[:SS]"` | `range` |
 
 Field names and keywords are case-insensitive.
+
+**Relevance.** Only `message` conditions are scored. A condition on any other
+field is wrapped in `constant_score`, so it adds the same score to every hit it
+matches; otherwise rare values (for example `level:CRITICAL`) would rank higher
+just because they are rare.
 
 **Quotes.** A value with spaces, parentheses, `:`, `<`, `>`, `=`, `"` or one of
 the keywords `AND`, `OR`, `NOT` must be in double quotes. Inside quotes, `\"` is
@@ -122,6 +127,8 @@ problem starts:
 | `level:FATAL` | "FATAL" is not a log level, use one of: DEBUG, INFO, WARNING, ERROR, CRITICAL (at character 1) |
 | `message>=x` | "message" does not support ">=", use : (at character 1) |
 | `http_status:ok` | "http_status" needs a whole number, not "ok" (at character 1) |
+| `http_status:700` | "http_status" must be between 100 and 599 (at character 1) |
+| `timestamp>=2027-01-10T08:00` | A value with ":" must be in quotes, e.g. timestamp>="2027-01-10 08:00" (at character 12) |
 
 ## Examples
 

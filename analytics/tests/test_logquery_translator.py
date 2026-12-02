@@ -8,8 +8,14 @@ from analytics.logquery.nodes import And, Condition, Not, Or
 
 BELGRADE = ZoneInfo("Europe/Belgrade")
 
-LEVEL_ERROR = {"term": {"level": "ERROR"}}
-LEVEL_WARNING = {"term": {"level": "WARNING"}}
+
+def constant(clause):
+    """A clause of a field that is not scored."""
+    return {"constant_score": {"filter": clause}}
+
+
+LEVEL_ERROR = constant({"term": {"level": "ERROR"}})
+LEVEL_WARNING = constant({"term": {"level": "WARNING"}})
 
 
 class TranslateOperatorTests(SimpleTestCase):
@@ -68,7 +74,7 @@ class TranslateOperatorTests(SimpleTestCase):
                     "must": [
                         LEVEL_ERROR,
                         {"bool": {"must_not": [
-                            {"bool": {"should": [{"term": {"username": "ana"}}], "minimum_should_match": 1}}
+                            {"bool": {"should": [constant({"term": {"username": "ana"}})], "minimum_should_match": 1}}
                         ]}},
                     ]
                 }
@@ -90,15 +96,38 @@ class TranslateFieldTests(SimpleTestCase):
         self.assertEqual(parse_query('level:"Warning"'), LEVEL_WARNING)
 
     def test_message_word(self):
-        self.assertEqual(parse_query("message:timeout"), {"match": {"message": "timeout"}})
+        self.assertEqual(
+            parse_query("message:timeout"),
+            {"match": {"message": {"query": "timeout", "operator": "and"}}},
+        )
+
+    def test_message_word_split_by_the_analyzer_needs_all_parts(self):
+        # Elasticsearch splits "connection-timeout" into two words; both must occur
+        self.assertEqual(
+            parse_query("message:connection-timeout"),
+            {"match": {"message": {"query": "connection-timeout", "operator": "and"}}},
+        )
 
     def test_message_phrase(self):
         self.assertEqual(parse_query('message:"timed out"'), {"match_phrase": {"message": "timed out"}})
 
+    def test_only_message_is_scored(self):
+        self.assertEqual(
+            parse_query("message:timeout AND http_status:500"),
+            {
+                "bool": {
+                    "must": [
+                        {"match": {"message": {"query": "timeout", "operator": "and"}}},
+                        constant({"term": {"http_status": 500}}),
+                    ]
+                }
+            },
+        )
+
     def test_logger_matches_child_loggers(self):
         self.assertEqual(
             parse_query("logger:repositories"),
-            {
+            constant({
                 "bool": {
                     "should": [
                         {"term": {"logger": "repositories"}},
@@ -106,29 +135,36 @@ class TranslateFieldTests(SimpleTestCase):
                     ],
                     "minimum_should_match": 1,
                 }
-            },
+            }),
         )
 
     def test_username(self):
-        self.assertEqual(parse_query("username:ana"), {"term": {"username": "ana"}})
+        self.assertEqual(parse_query("username:ana"), constant({"term": {"username": "ana"}}))
+
+    def test_username_is_lowercased_like_stored_usernames(self):
+        self.assertEqual(parse_query("username:Ana"), constant({"term": {"username": "ana"}}))
 
     def test_http_status_equals(self):
-        self.assertEqual(parse_query("http_status:404"), {"term": {"http_status": 404}})
+        self.assertEqual(parse_query("http_status:404"), constant({"term": {"http_status": 404}}))
 
     def test_http_status_comparisons(self):
         for operator, es_operator in ((">", "gt"), (">=", "gte"), ("<", "lt"), ("<=", "lte")):
             with self.subTest(operator=operator):
                 self.assertEqual(
                     parse_query(f"http_status{operator}500"),
-                    {"range": {"http_status": {es_operator: 500}}},
+                    constant({"range": {"http_status": {es_operator: 500}}}),
                 )
+
+    def test_http_status_limits_are_allowed(self):
+        self.assertEqual(parse_query("http_status>=100"), constant({"range": {"http_status": {"gte": 100}}}))
+        self.assertEqual(parse_query("http_status<=599"), constant({"range": {"http_status": {"lte": 599}}}))
 
 
 class TranslateTimestampTests(SimpleTestCase):
 
     def translate(self, query):
         with timezone.override(BELGRADE):
-            return parse_query(query)["range"]["timestamp"]
+            return parse_query(query)["constant_score"]["filter"]["range"]["timestamp"]
 
     def test_date_and_time_in_the_current_time_zone(self):
         self.assertEqual(self.translate('timestamp>="2027-01-10 08:30"'), {"gte": "2027-01-10T08:30:00+01:00"})
@@ -177,6 +213,24 @@ class TranslateErrorTests(SimpleTestCase):
 
     def test_http_status_not_a_number(self):
         self.assertQueryError("http_status:ok", '"http_status" needs a whole number, not "ok"', 0)
+
+    def test_http_status_out_of_range(self):
+        message = '"http_status" must be between 100 and 599'
+        self.assertQueryError("http_status:99", message, 0)
+        self.assertQueryError("http_status<600", message, 0)
+        # larger than an Elasticsearch integer, which would make the whole search fail
+        self.assertQueryError("http_status:99999999999999999999", message, 0)
+
+    def test_whole_day_after_the_last_date(self):
+        self.assertQueryError("timestamp<=9999-12-31", '"9999-12-31" is too far in the future', 0)
+        self.assertQueryError("timestamp>9999-12-31", '"9999-12-31" is too far in the future', 0)
+
+    def test_last_date_without_a_whole_day(self):
+        with timezone.override(BELGRADE):
+            self.assertEqual(
+                parse_query("timestamp>=9999-12-31"),
+                constant({"range": {"timestamp": {"gte": "9999-12-31T00:00:00+01:00"}}}),
+            )
 
     def test_invalid_date(self):
         message = '"2027-13-45" is not a date, use YYYY-MM-DD or "YYYY-MM-DD HH:MM" (in quotes because of the ":")'

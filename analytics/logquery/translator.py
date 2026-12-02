@@ -45,6 +45,10 @@ def _condition(condition):
         )
 
     try:
-        return field.to_query(condition.operator, condition.value, condition.quoted)
+        clause = field.to_query(condition.operator, condition.value, condition.quoted)
     except ValueError as error:
         raise QuerySyntaxError(str(error), condition.position) from None
+
+    if field.scored:
+        return clause
+    return {"constant_score": {"filter": clause}}
