@@ -45,3 +45,23 @@ class Or:
 
 
 Node = Condition | Not | And | Or
+
+
+def to_dict(node):
+    """The tree as plain dicts and lists (JSON), e.g. for the query builder in the browser."""
+    match node:
+        case Condition():
+            return {
+                "type": "condition",
+                "field": node.field,
+                "operator": node.operator,
+                "value": node.value,
+                "quoted": node.quoted,
+            }
+        case Not():
+            return {"type": "not", "operand": to_dict(node.operand)}
+        case And():
+            return {"type": "and", "operands": [to_dict(operand) for operand in node.operands]}
+        case Or():
+            return {"type": "or", "operands": [to_dict(operand) for operand in node.operands]}
+    raise TypeError(f"Not a query node: {node!r}")

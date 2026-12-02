@@ -431,6 +431,20 @@ Invalid queries raise `QuerySyntaxError` with a message and a position. The
 fields, operators, grammar and limits are described in
 [docs/log-query-syntax.md](docs/log-query-syntax.md).
 
+### Query builder
+
+The **Query builder** tab (`/analytics/query/`, administrators only) builds such
+a query by clicking: groups match all (`AND`) or any (`OR`) of their conditions,
+can be negated (`NOT`) and nested (parentheses). The builder
+([static/js/query-builder.js](static/js/query-builder.js)) writes the query
+text into the **Query** field, which can also be edited by hand; without
+JavaScript only the field is shown. The server parses the query
+(`LogQueryForm`) and shows the error, or the Elasticsearch query when it is
+valid. It also sends the parsed tree back (`to_dict`), so the builder shows the
+same query after a search. The fields and operators of the builder come from
+`FIELDS` in [analytics/logquery/fields.py](analytics/logquery/fields.py)
+(`builder_fields` in [analytics/forms.py](analytics/forms.py)).
+
 ## Container registry
 
 Images are stored in our own registry, [Distribution](https://distribution.github.io/distribution/) (`registry:2`), which runs as the `registry` service in [docker-compose.yml](docker-compose.yml).
