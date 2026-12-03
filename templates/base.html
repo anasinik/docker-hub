@@ -50,8 +50,22 @@
                         Create repository
                     </a>
                 {% endif %}
+                {% if user.is_admin %}
+                    <a href="{% url 'accounts:list' %}" class="nav-button">
+                        Accounts
+                    </a>
 
-                <span>{{ user.username }}</span>
+                    <a href="{% url 'analytics:log_search' %}" class="nav-button">
+                        Analytics
+                    </a>
+
+                {% endif %}
+                {% if user.is_super_admin %}
+                    <a href="{% url 'accounts:admin_list' %}" class="nav-button">
+                        Administrators
+                    </a>
+                {% endif %}
+                <a href="{% url 'accounts:profile' %}" title="Your profile">{{ user.username }}</a>
 
                 <form action="{% url 'accounts:logout' %}" method="post" class="nav-logout">
                     {% csrf_token %}

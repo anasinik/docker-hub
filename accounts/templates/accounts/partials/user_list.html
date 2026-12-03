@@ -1,0 +1,13 @@
+<div class="repository-list">
+    {% for account in users %}
+        {% include "accounts/partials/admin_user_card.html" with account=account badge_assignment_choices=badge_assignment_choices query=query selected_badges=selected_badges %}
+    {% empty %}
+        <div class="empty-state">
+            <h3>No users found</h3>
+            <p>
+                Try changing your search query or removing some filters.
+            </p>
+        </div>
+    {% endfor %}
+
+</div>
