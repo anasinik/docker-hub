@@ -869,6 +869,14 @@ a.button-danger {
     gap: 0.5rem;
 }
 
+.user-card-fullname {
+    margin: -0.25rem 0 0.25rem;
+    color: #1f2933;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
 .user-card-meta {
     display: flex;
     flex-direction: column;
@@ -1380,4 +1388,13 @@ a.button-danger {
 .view-all-tags:hover {
     color: #123f7b;
     text-decoration: underline;
+}
+
+.profile-starred {
+    margin-top: 2.5rem;
+}
+
+.profile-starred .section-header h2 {
+    margin: 0;
+    font-size: 1.25rem;
 }

@@ -41,4 +41,33 @@
             <a href="{% url 'accounts:password_change' %}">Change password</a>
         </div>
     </section>
+    {% if user.is_regular_user %}
+        <section class="profile-starred" id="starred" aria-labelledby="starred-title">
+            <div class="section-header">
+                <h2 id="starred-title">Starred repositories</h2>
+                <span class="tag-count">{{ paginator.count }}</span>
+            </div>
+
+            {% if starred_repositories %}
+                {% include "repositories/partials/repository_list.html" with repositories=starred_repositories only %}
+
+                {% if is_paginated %}
+                    <nav class="pagination" aria-label="Starred repositories pages">
+                        {% if page_obj.has_previous %}
+                            <a href="?page={{ page_obj.previous_page_number }}#starred">Previous</a>
+                        {% endif %}
+                        <span>Page {{ page_obj.number }} of {{ paginator.num_pages }}</span>
+                        {% if page_obj.has_next %}
+                            <a href="?page={{ page_obj.next_page_number }}#starred">Next</a>
+                        {% endif %}
+                    </nav>
+                {% endif %}
+            {% else %}
+                <div class="search-empty">
+                    <p>You haven't starred any repositories yet.</p>
+                    <a href="{% url 'repository_search' %}" class="section-link">Explore public repositories</a>
+                </div>
+            {% endif %}
+        </section>
+    {% endif %}
 {% endblock %}
