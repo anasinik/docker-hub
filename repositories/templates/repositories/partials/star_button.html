@@ -1,0 +1,22 @@
+<form method="post"
+      action="{% url 'repositories:star' repository.pk %}"
+      class="detail-actions"
+      hx-post="{% url 'repositories:star' repository.pk %}"
+      hx-swap="outerHTML"
+      hx-sync="this:drop">
+    {% csrf_token %}
+    <button id="star-button"
+            type="submit"
+            class="star-button{% if is_starred %} is-starred{% endif %}"
+            aria-pressed="{% if is_starred %}true{% else %}false{% endif %}">
+        <svg xmlns="http://www.w3.org/2000/svg"
+             width="16"
+             height="16"
+             viewBox="0 0 24 24"
+             aria-hidden="true"
+             focusable="false">
+            <path d="M12 2.5l2.93 5.94 6.56.95-4.75 4.63 1.12 6.53L12 17.47l-5.86 3.08 1.12-6.53-4.75-4.63 6.56-.95L12 2.5z"/>
+        </svg>
+        {% if is_starred %}Starred{% else %}Star{% endif %}
+    </button>
+</form>
