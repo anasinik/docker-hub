@@ -1,21 +1,34 @@
+import base64
+import binascii
+import hmac
+import json
 import logging
 
+from django.conf import settings
 from django.contrib import messages
+from django.contrib.auth import authenticate
 from django.core.exceptions import PermissionDenied
-from django.db.models import Q, Case, Count, IntegerField, Value, When
+from django.db.models import Case, Count, F, IntegerField, Q, Value, When
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse, reverse_lazy
 from django.utils.decorators import method_decorator
+from django.views import View
+from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.vary import vary_on_headers
-from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView, View
+from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView
 
+from accounts.identifiers import normalize_login_identifier
 from accounts.models import Role
 from accounts.permissions import RegularUserRequiredMixin, has_role
+from repositories.services.registry import auth as registry_auth
 from repositories.services.registry.base import RegistryError
+from repositories.services.registry.events import repositories_to_sync
 from repositories.services.registry.factory import get_registry_client
+from repositories.services.registry.sync import SyncNotConfiguredError, get_sync_client, sync_repository
 
 from .forms import RepositoryDeleteForm, RepositoryForm, RepositorySettingsForm
-from .models import Repository, RepositoryStar, Visibility
+from .models import Repository, RepositoryStar, Tag, Visibility
 
 logger = logging.getLogger(__name__)
 
@@ -83,8 +96,9 @@ class RepositorySettingsView(RegularUserRequiredMixin, UpdateView):
 class RepositoryDeleteView(RegularUserRequiredMixin, DeleteView):
     """The owner deletes a repository after typing its name to confirm.
 
-    Stars are deleted with it (cascade). Images in the registry will be removed
-    once the real registry exists (issues #24 and #26).
+    Its images are deleted from the registry first; stars and tags are deleted
+    with it (cascade). If the registry cannot be reached the repository is kept,
+    so its images never stay behind for a new repository with the same name.
     Other users get 404, so a private repository does not reveal that it exists.
     """
 
@@ -105,12 +119,30 @@ class RepositoryDeleteView(RegularUserRequiredMixin, DeleteView):
         path = self.object.registry_path
         repository_id = self.object.pk
 
+        try:
+            deleted_manifests = get_registry_client().delete_repository(path)
+        except RegistryError as error:
+            logger.warning(
+                "Registry unavailable, repository not deleted: path=%s id=%s error=%s",
+                path,
+                repository_id,
+                error,
+                extra={"repo_id": repository_id},
+            )
+            messages.error(
+                self.request,
+                "The container registry is not available, so the images could not be deleted. "
+                "The repository was kept; please try again later.",
+            )
+            return self.render_to_response(self.get_context_data(form=form), status=503)
+
         response = super().form_valid(form)
 
         logger.info(
-            "Repository deleted: path=%s id=%s",
+            "Repository deleted: path=%s id=%s manifests=%s",
             path,
             repository_id,
+            deleted_manifests,
             extra={"repo_id": repository_id},
         )
         messages.success(self.request, f"Repository {path} has been deleted.")
@@ -237,19 +269,11 @@ class RepositoryDetailView(DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
 
-        try:
-            context["tags"] = get_registry_client().list_tags(self.object)
-            context["registry_unavailable"] = False
-        except RegistryError as error:
-            logger.warning(
-                "Registry unavailable, cannot list tags: path=%s id=%s error=%s",
-                self.object.registry_path,
-                self.object.pk,
-                error,
-                extra={"repo_id": self.object.pk},
-            )
-            context["tags"] = []
-            context["registry_unavailable"] = True
+        # Tags are synced from the registry on push (RegistryEventsView), so
+        # the page does not call the registry.
+        # Only the newest tags; the full list is on the tags page (issue #27).
+        context["tags"] = self.object.tags.all()[:DETAIL_TAG_LIMIT]
+        context["tag_count"] = self.object.tags.count()
 
         user = self.request.user
         context["is_starred"] = (
@@ -294,3 +318,264 @@ class RepositoryStarToggleView(RegularUserRequiredMixin, View):
 
         repository.star_count = repository.star_records.count()
         return render(request, "repositories/partials/star_toggle_response.html", {"repository": repository, "is_starred": created})
+
+
+DETAIL_TAG_LIMIT = 5
+
+# Allowed values of the "sort" parameter on the tags page: (label, ordering).
+# Every ordering ends with a unique key (tag names are unique per repository),
+# so pages never repeat or skip tags.
+TAG_SORT_OPTIONS = {
+    "newest": ("Newest", ("-pushed_at", "name")),
+    "oldest": ("Oldest", ("pushed_at", "name")),
+    "name": ("Name (A-Z)", ("name",)),
+    "-name": ("Name (Z-A)", ("-name",)),
+    "size": ("Largest first", (F("size").desc(nulls_last=True), "name")),
+}
+DEFAULT_TAG_SORT = "newest"
+
+
+def normalize_tag_sort(value):
+    """Return ``value`` if it is an allowed sort, otherwise the default."""
+    return value if value in TAG_SORT_OPTIONS else DEFAULT_TAG_SORT
+
+
+def visible_repositories(user):
+    """Repositories ``user`` may view: public ones, and their own private ones.
+
+    The same rules as ``RepositoryDetailView``; others get 404, so a private
+    repository does not reveal that it exists.
+    """
+    queryset = Repository.objects.select_related("owner")
+    if user.is_authenticated:
+        return queryset.filter(Q(visibility=Visibility.PUBLIC) | Q(owner=user))
+    return queryset.filter(visibility=Visibility.PUBLIC)
+
+
+@method_decorator(vary_on_headers("HX-Request", "HX-History-Restore-Request"), name="dispatch")
+class RepositoryTagListView(ListView):
+    """All tags of a repository, filtered by name (``q``) and sorted (``sort``).
+
+    Tags come from the ``Tag`` table (synced on push), so the page does not
+    call the registry.
+    """
+
+    template_name = "repositories/tag_list.html"
+    context_object_name = "tags"
+    paginate_by = 25
+
+    def get_template_names(self):
+        is_htmx = self.request.headers.get("HX-Request") == "true"
+        is_history_restore = self.request.headers.get("HX-History-Restore-Request") == "true"
+
+        if is_htmx and not is_history_restore:
+            return ["repositories/partials/tag_content.html"]
+
+        return [self.template_name]
+
+    def get_queryset(self):
+        self.repository = get_object_or_404(visible_repositories(self.request.user), pk=self.kwargs["pk"])
+        self.query = self.request.GET.get("q", "").strip()
+        self.sort = normalize_tag_sort(self.request.GET.get("sort", ""))
+
+        queryset = Tag.objects.filter(repository=self.repository)
+        if self.query:
+            queryset = queryset.filter(name__icontains=self.query)
+        return queryset.order_by(*TAG_SORT_OPTIONS[self.sort][1])
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+
+        query_params = self.request.GET.copy()
+        query_params.pop("page", None)
+
+        context["repository"] = self.repository
+        context["query"] = self.query
+        context["sort"] = self.sort
+        context["sort_options"] = [(value, label) for value, (label, _) in TAG_SORT_OPTIONS.items()]
+        context["querystring"] = query_params.urlencode()
+        context["total_tags"] = self.repository.tags.count()
+        context["registry_host"] = settings.REGISTRY_PUBLIC_HOST
+        return context
+
+
+def token_error(status, code, description):
+    """OAuth2 style error body for the registry token endpoint."""
+    response = JsonResponse({"error": code, "error_description": description}, status=status)
+    if status == 401:
+        response["WWW-Authenticate"] = 'Basic realm="registry"'
+    return response
+
+
+def basic_auth_credentials(request):
+    """Return ``(username, password)`` from a Basic Authorization header.
+
+    Returns None when there is no header (anonymous request) and raises
+    ValueError when the header is malformed.
+    """
+    header = request.headers.get("Authorization", "")
+    if not header:
+        return None
+    scheme, _, encoded = header.partition(" ")
+    if scheme.lower() != "basic":
+        raise ValueError("unsupported authorization scheme")
+    try:
+        decoded = base64.b64decode(encoded.strip(), validate=True).decode("utf-8")
+    except (binascii.Error, UnicodeDecodeError) as error:
+        raise ValueError("malformed basic credentials") from error
+    username, separator, password = decoded.partition(":")
+    if not separator:
+        raise ValueError("malformed basic credentials")
+    return username, password
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class RegistryTokenView(View):
+    """Token endpoint ("realm") of the container registry.
+
+    * GET: ``docker login`` and anonymous pulls, credentials in a Basic header
+      and one ``scope`` parameter per resource.
+    * POST: OAuth2 password grant used by containerd for push and pull, with
+      space-separated scopes.
+
+    Credentials are checked with ``authenticate()`` after
+    ``normalize_login_identifier()``, so ``docker login`` accepts the same
+    usernames and emails as the login page. Failed attempts are logged by the
+    ``user_login_failed`` signal in accounts. Users who still have to change
+    their initial password (``password_change_required``) get no token.
+    """
+
+    http_method_names = ["get", "post"]
+
+    def get(self, request):
+        try:
+            credentials = basic_auth_credentials(request)
+        except ValueError:
+            return token_error(401, "invalid_client", "Malformed Authorization header.")
+
+        user = None
+        if credentials is not None:
+            user, error = self.authenticate_user(request, credentials[0], credentials[1])
+            if error is not None:
+                return error
+
+        return self.token_response(request, user, request.GET.get("service"), request.GET.getlist("scope"))
+
+    def post(self, request):
+        if request.POST.get("grant_type") != "password":
+            return token_error(400, "unsupported_grant_type", "Only the password grant is supported.")
+
+        username = request.POST.get("username", "").strip()
+        password = request.POST.get("password", "")
+        if not username or not password:
+            return token_error(400, "invalid_request", "Username and password are required.")
+
+        user, error = self.authenticate_user(request, username, password)
+        if error is not None:
+            return error
+
+        return self.token_response(request, user, request.POST.get("service"), request.POST.getlist("scope"))
+
+    def authenticate_user(self, request, identifier, password):
+        """Return ``(user, None)``, or ``(None, error response)`` if the user may not get a token."""
+        username = normalize_login_identifier(identifier)
+        user = authenticate(request, username=username, password=password)
+        if user is None:
+            return None, token_error(401, "invalid_grant", "Incorrect username or password.")
+
+        if user.password_change_required:
+            # The super admin's generated password works only for changing it
+            # (issue #34); the web pages enforce this with a middleware.
+            logger.warning("Registry login refused, password change required: username=%s", user.username)
+            return None, token_error(
+                401, "invalid_grant", "Change the initial password on the website before using the registry."
+            )
+        return user, None
+
+    def token_response(self, request, user, service, scope_values):
+        if service and service != settings.REGISTRY_TOKEN_SERVICE:
+            return token_error(400, "invalid_request", "Unknown service.")
+
+        scopes = registry_auth.parse_scopes(scope_values)
+        access, denied = registry_auth.resolve_access(user, scopes)
+        username = user.username if user is not None else ""
+
+        for scope in denied:
+            logger.warning(
+                "Registry access denied: username=%r scope=%r",
+                username or "anonymous",
+                f"{scope.type}:{scope.name}:{','.join(scope.actions)}",
+            )
+
+        try:
+            body = registry_auth.issue_token(username, access)
+        except (OSError, ValueError) as error:
+            logger.error(
+                "Registry token key cannot be loaded: path=%s error=%s",
+                settings.REGISTRY_TOKEN_PRIVATE_KEY_PATH,
+                error,
+            )
+            return token_error(503, "temporarily_unavailable", "Registry authentication is not configured.")
+
+        logger.info(
+            "Registry token issued: username=%s access=%s",
+            username or "anonymous",
+            ";".join(f"{item['name']}:{','.join(item['actions'])}" for item in access) or "-",
+        )
+        return JsonResponse(body)
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class RegistryEventsView(View):
+    """Webhook for registry notifications: syncs the tags of pushed repositories.
+
+    The registry sends ``Authorization: Bearer <REGISTRY_EVENTS_TOKEN>``. Valid
+    requests always get 200, also when a sync fails (it is logged): the registry
+    would otherwise retry the same events forever. Repeating a request is
+    harmless because each sync reads the registry again.
+    """
+
+    http_method_names = ["post"]
+
+    def post(self, request):
+        expected = settings.REGISTRY_EVENTS_TOKEN
+        if not expected:
+            logger.error("Registry events received, but REGISTRY_EVENTS_TOKEN is not set")
+            return JsonResponse({"error": "Registry events are not configured."}, status=503)
+
+        scheme, _, token = request.headers.get("Authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or not hmac.compare_digest(token.encode(), expected.encode()):
+            logger.warning("Registry events rejected, invalid token")
+            return JsonResponse({"error": "Invalid token."}, status=401)
+
+        try:
+            paths = repositories_to_sync(json.loads(request.body))
+        except (ValueError, UnicodeDecodeError) as error:
+            logger.warning("Registry events rejected, malformed body: error=%s", error)
+            return JsonResponse({"error": "Malformed notification."}, status=400)
+
+        try:
+            client = get_sync_client()
+        except SyncNotConfiguredError as error:
+            # 503 so the registry keeps the events and delivers them once fixed
+            logger.warning("Registry events not synced: %s", error)
+            return JsonResponse({"error": str(error)}, status=503)
+
+        for path, pushed_at in paths.items():
+            repository = registry_auth.find_repository(path)
+            if repository is None:
+                # Pushing to unknown paths is denied (RegistryTokenView), so this
+                # is a delete event that arrives after the repository was deleted.
+                logger.info("Registry event for unknown repository: path=%r", path)
+                continue
+            try:
+                sync_repository(repository, pushed_at=pushed_at, client=client)
+            except RegistryError as error:
+                logger.warning(
+                    "Registry unavailable, tags not synced: path=%s id=%s error=%s",
+                    path,
+                    repository.pk,
+                    error,
+                    extra={"repo_id": repository.pk},
+                )
+        return JsonResponse({"synced": len(paths)})

@@ -42,6 +42,9 @@ ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1")
 
 CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
 
+TRUSTED_PROXY_IPS = env_list("DJANGO_TRUSTED_PROXY_IPS")
+
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 # Application definition
 
@@ -66,6 +69,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "accounts.middleware.PasswordChangeRequiredMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -96,9 +100,25 @@ WSGI_APPLICATION = "dockerhub.wsgi.application"
 REGISTRY_CLIENT_CLASS = os.environ.get(
     "REGISTRY_CLIENT_CLASS", "repositories.services.registry.mock.MockRegistryClient"
 )
-# http://registry:5000 when the app runs inside docker compose
-REGISTRY_URL = os.environ.get("REGISTRY_URL", "http://localhost:5000")
+# http://registry:5000 when the app runs inside docker compose. 127.0.0.1, not
+# localhost: on Windows localhost tries IPv6 first and every call waits ~2 s.
+REGISTRY_URL = os.environ.get("REGISTRY_URL", "http://127.0.0.1:5000")
 REGISTRY_TIMEOUT = float(os.environ.get("REGISTRY_TIMEOUT", "5"))
+# Host name Docker clients use (through NGINX), shown in docker push hints.
+REGISTRY_PUBLIC_HOST = os.environ.get("REGISTRY_PUBLIC_HOST", "registry.example.com")
+
+# Token authentication (/registry/token/). Service and issuer must match
+# auth.token in docker/registry/config.yml; the registry verifies tokens with
+# the certificate created next to the key by "manage.py generate_registry_keys".
+REGISTRY_TOKEN_SERVICE = os.environ.get("REGISTRY_TOKEN_SERVICE", "dockerhub-registry")
+REGISTRY_TOKEN_ISSUER = os.environ.get("REGISTRY_TOKEN_ISSUER", "dockerhub-token-issuer")
+REGISTRY_TOKEN_PRIVATE_KEY_PATH = Path(
+    os.environ.get("REGISTRY_TOKEN_PRIVATE_KEY_PATH") or BASE_DIR / "docker" / "registry" / "auth" / "token.key"
+)
+REGISTRY_TOKEN_TTL = int(os.environ.get("REGISTRY_TOKEN_TTL", "300"))
+# Shared secret the registry sends to /registry/events/ (notifications).
+# Empty disables the endpoint.
+REGISTRY_EVENTS_TOKEN = os.environ.get("REGISTRY_EVENTS_TOKEN", "")
 
 # Database and cache
 # UKS_TEST_DB=ON  -> SQLite + local memory cache (tests, CI, local development)
@@ -110,7 +130,8 @@ if UKS_TEST_DB:
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
-            "NAME": BASE_DIR / "db.sqlite3",
+            # The Docker image sets /app/data/db.sqlite3: /app is read-only there.
+            "NAME": os.environ.get("DJANGO_SQLITE_PATH") or BASE_DIR / "db.sqlite3",
         }
     }
     CACHES = {
@@ -159,6 +180,14 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
 
+# Super admin created by "manage.py setup_super_admin". The generated password
+# is written to SUPER_ADMIN_PASSWORD_FILE and must be changed at first sign-in.
+SUPER_ADMIN_USERNAME = os.environ.get("SUPER_ADMIN_USERNAME", "superadmin")
+SUPER_ADMIN_EMAIL = os.environ.get("SUPER_ADMIN_EMAIL", "superadmin@example.com")
+SUPER_ADMIN_PASSWORD_FILE = Path(
+    os.environ.get("SUPER_ADMIN_PASSWORD_FILE") or BASE_DIR / "secrets" / "superadmin_password.txt"
+)
+
 LOGIN_URL = "accounts:login"
 LOGIN_REDIRECT_URL = "core:home"
 LOGOUT_REDIRECT_URL = "core:home"
@@ -195,7 +224,12 @@ LOG_LEVEL = os.environ.get("DJANGO_LOG_LEVEL", "INFO").strip().upper()
 LOG_DIR = Path(os.environ.get("DJANGO_LOG_DIR") or BASE_DIR / "logs")
 LOG_TO_FILE = env_bool("DJANGO_LOG_TO_FILE", default=True) and not TESTING
 
-LOG_REQUESTS_SKIP_PREFIXES = ["/" + STATIC_URL.lstrip("/"), "/health/", "/favicon.ico"]
+# "manage.py ship_logs" sends this file to Elasticsearch, LOG_SHIP_BATCH_SIZE
+# entries per bulk request. Absolute, because the path is the key of LogShippingState.
+LOG_SHIP_FILE = Path(os.environ.get("LOG_SHIP_FILE") or LOG_DIR / "app.json.log").resolve()
+LOG_SHIP_BATCH_SIZE = int(os.environ.get("LOG_SHIP_BATCH_SIZE", "500"))
+
+LOG_REQUESTS_SKIP_PREFIXES =["/" + STATIC_URL.lstrip("/"), "/health/", "/favicon.ico"]
 
 LOG_FORMAT = "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
 
@@ -239,5 +273,9 @@ LOGGING = {
         "django.request": {"handlers": [], "level": "ERROR", "propagate": True},
         # runserver's access log duplicates RequestLoggingMiddleware.
         "django.server": {"handlers": ["null"], "propagate": False},
+        # The Elasticsearch client logs every request at INFO. ship_logs would
+        # then write a line for each bulk request and ship it on the next run.
+        "elastic_transport": {"handlers": [], "level": "WARNING", "propagate": True},
+        "elasticsearch": {"handlers": [], "level": "WARNING", "propagate": True},
     },
 }
