@@ -148,14 +148,14 @@ class ParseErrorTests(SimpleTestCase):
         self.assertSyntaxError(
             "timestamp>=2027-01-10T08:00",
             'A value with ":" must be in quotes, e.g. timestamp>="2027-01-10 08:00"',
-            11,
+            24,
         )
 
     def test_unquoted_value_with_a_colon_inside_parentheses(self):
         self.assertSyntaxError(
             "(level:ERROR AND timestamp>=2027-01-10T08:00)",
             'A value with ":" must be in quotes, e.g. timestamp>="2027-01-10 08:00"',
-            28,
+            41,
         )
 
     def test_lexer_errors_are_passed_on(self):

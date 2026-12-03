@@ -115,7 +115,14 @@ it reads every token once and never backtracks.
 ## Errors
 
 Every error is a `QuerySyntaxError` with a message and the position where the
-problem starts:
+problem starts. The two count positions differently:
+
+- `error.position` is **0-based** (the index in the query string, so
+  `query[error.position]` is the offending character), or `None`.
+- The message, `"(at character N)"`, is **1-based** for people reading it, so
+  `N = error.position + 1`.
+
+The positions in the table below are the 1-based ones from the messages:
 
 | Query | Error |
 | --- | --- |
@@ -128,7 +135,7 @@ problem starts:
 | `message>=x` | "message" does not support ">=", use : (at character 1) |
 | `http_status:ok` | "http_status" needs a whole number, not "ok" (at character 1) |
 | `http_status:700` | "http_status" must be between 100 and 599 (at character 1) |
-| `timestamp>=2027-01-10T08:00` | A value with ":" must be in quotes, e.g. timestamp>="2027-01-10 08:00" (at character 12) |
+| `timestamp>=2027-01-10T08:00` | A value with ":" must be in quotes, e.g. timestamp>="2027-01-10 08:00" (at character 25) |
 
 ## Examples
 
