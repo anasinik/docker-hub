@@ -1,3 +1,4 @@
+import json
 import logging
 
 from django.core.paginator import Page, Paginator
@@ -7,7 +8,8 @@ from django.views.decorators.vary import vary_on_headers
 from django.views.generic import TemplateView
 
 from accounts.permissions import AdminRequiredMixin
-from analytics.forms import LogSearchForm
+from analytics.forms import LogQueryForm, LogSearchForm, builder_fields
+from analytics.logquery.nodes import to_dict
 from analytics.search import MAX_RESULT_WINDOW, LogSearchError, search_logs
 
 logger = logging.getLogger(__name__)
@@ -82,4 +84,28 @@ class LogSearchView(AdminRequiredMixin, TemplateView):
             page_obj=page,
             is_paginated=paginator.num_pages > 1,
         )
+        return context
+
+
+class LogQueryView(AdminRequiredMixin, TemplateView):
+    """Query builder: a query with AND, OR, NOT and parentheses (analytics.logquery)."""
+
+    template_name = "analytics/log_query.html"
+    examples = (
+        '(level:WARNING OR level:ERROR) AND message:"error occured"',
+        "http_status>=500 AND NOT logger:django",
+        'username:ana AND timestamp>="2027-01-10 08:00"',
+    )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        # an empty page until the query is submitted, so it does not start with an error
+        form = LogQueryForm(self.request.GET if "q" in self.request.GET else None)
+        context.update(form=form, builder_fields=builder_fields(), examples=self.examples)
+
+        if form.is_bound and form.is_valid():
+            # the builder in the browser is drawn again from this tree
+            context["builder_tree"] = to_dict(form.tree)
+            context["elasticsearch_query"] = json.dumps(form.elasticsearch_query, indent=2)
+            logger.info("Log query: q=%r by=%s", form.cleaned_data["q"], self.request.user.username)
         return context

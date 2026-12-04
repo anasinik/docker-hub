@@ -10,6 +10,8 @@
         </div>
     </header>
 
+    {% include "analytics/partials/tabs.html" with active="search" %}
+
     <form
         method="get"
         action="{% url 'analytics:log_search' %}"

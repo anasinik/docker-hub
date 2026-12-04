@@ -1,0 +1,4 @@
+<nav class="analytics-tabs" aria-label="Log search mode">
+    <a href="{% url 'analytics:log_search' %}"{% if active == "search" %} aria-current="page"{% endif %}>Simple search</a>
+    <a href="{% url 'analytics:log_query' %}"{% if active == "query" %} aria-current="page"{% endif %}>Query builder</a>
+</nav>
