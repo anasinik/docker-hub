@@ -174,7 +174,7 @@ class UserRepositoryListView(RegularUserRequiredMixin, ListView):
             Repository.objects
             .filter(owner=self.request.user)
             .select_related("owner")
-            .annotate(star_count=Count("starred_by", distinct=True))
+            .annotate(star_count=Count("starred_by"))
             .order_by("-updated_at", "-pk")
         )
 
@@ -200,7 +200,7 @@ class RepositoryListView(ListView):
             Repository.objects
             .filter(visibility=Visibility.PUBLIC)
             .select_related("owner")
-            .annotate(star_count=Count("starred_by", distinct=True))
+            .annotate(star_count=Count("starred_by"))
         )
 
         official = self.request.GET.get("official")
@@ -263,7 +263,7 @@ class RepositoryDetailView(DetailView):
         queryset = (
             Repository.objects
             .select_related("owner")
-            .annotate(star_count=Count("starred_by", distinct=True))
+            .annotate(star_count=Count("starred_by"))
         )
 
         user = self.request.user
