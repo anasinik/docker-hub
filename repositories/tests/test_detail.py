@@ -125,7 +125,6 @@ class RepositoryDetailViewTests(TestCase):
         response = self.client.get(self.get_detail_url(self.public_repository))
 
         self.assertFalse(response.context["is_starred"])
-        self.assertNotContains(response, "Starred by you")
 
     def test_is_starred_is_false_when_user_has_not_starred_repository(self):
         self.client.force_login(self.bob)
@@ -133,7 +132,6 @@ class RepositoryDetailViewTests(TestCase):
         response = self.client.get(self.get_detail_url(self.public_repository))
 
         self.assertFalse(response.context["is_starred"])
-        self.assertNotContains(response, "Starred by you")
 
     def test_is_starred_is_true_when_user_has_starred_repository(self):
         RepositoryStar.objects.create(repository=self.public_repository, user=self.bob)
@@ -142,7 +140,6 @@ class RepositoryDetailViewTests(TestCase):
         response = self.client.get(self.get_detail_url(self.public_repository))
 
         self.assertTrue(response.context["is_starred"])
-        self.assertContains(response, "Starred by you")
 
     def test_tags_are_read_from_database(self):
         response = self.client.get(self.get_detail_url(self.public_repository))

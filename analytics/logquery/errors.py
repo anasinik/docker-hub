@@ -1,7 +1,8 @@
 class QuerySyntaxError(ValueError):
     
     def __init__(self, message, position=None):
-        # position is the 0-based index in the query text (None when it is not about one place)
+        # position is the 0-based index in the query text (None when it is not about one place);
+        # __str__ shows it 1-based ("at character N") for people reading the message
         super().__init__(message)
         self.message = message
         self.position = position

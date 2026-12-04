@@ -7,9 +7,10 @@ import logging
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import authenticate
-from django.db.models import F, Q, Case, Count, IntegerField, Value, When
+from django.core.exceptions import PermissionDenied
+from django.db.models import Case, Count, F, IntegerField, Q, Value, When
 from django.http import JsonResponse
-from django.shortcuts import get_object_or_404
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse, reverse_lazy
 from django.utils.decorators import method_decorator
 from django.views import View
@@ -18,7 +19,8 @@ from django.views.decorators.vary import vary_on_headers
 from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView
 
 from accounts.identifiers import normalize_login_identifier
-from accounts.permissions import RegularUserRequiredMixin
+from accounts.models import Role
+from accounts.permissions import RegularUserRequiredMixin, has_role
 from repositories.services.registry import auth as registry_auth
 from repositories.services.registry.base import RegistryError
 from repositories.services.registry.events import repositories_to_sync
@@ -26,7 +28,7 @@ from repositories.services.registry.factory import get_registry_client
 from repositories.services.registry.sync import SyncNotConfiguredError, get_sync_client, sync_repository
 
 from .forms import RepositoryDeleteForm, RepositoryForm, RepositorySettingsForm
-from .models import Repository, Tag, Visibility
+from .models import Repository, RepositoryStar, Tag, Visibility
 
 logger = logging.getLogger(__name__)
 
@@ -278,8 +280,44 @@ class RepositoryDetailView(DetailView):
             user.is_authenticated
             and self.object.starred_by.filter(pk=user.pk).exists()
         )
+        context["can_star"] = (
+            has_role(user, Role.REGULAR_USER)
+            and self.object.is_public
+            and self.object.owner_id != user.pk
+        )
 
         return context
+    
+class RepositoryStarToggleView(RegularUserRequiredMixin, View):
+    """A regular user stars or un-stars someone else's public repository.
+    """
+    http_method_names = ["post"]
+
+    def post(self, request, pk):
+        repository = get_object_or_404(Repository.objects.select_related("owner"), pk=pk, visibility=Visibility.PUBLIC)
+
+        if repository.owner_id == request.user.pk:
+            raise PermissionDenied("You cannot star your own repository.")
+
+        star, created = RepositoryStar.objects.get_or_create(repository=repository, user=request.user)
+
+        if not created:
+            star.delete()
+
+        logger.info(
+            "Repository %s: path=%s id=%s user_id=%s",
+            "starred" if created else "unstarred",
+            repository.registry_path,
+            repository.pk,
+            request.user.pk,
+            extra={"repo_id": repository.pk},
+        )
+
+        if request.headers.get("HX-Request") != "true":
+            return redirect("repositories:detail", pk=repository.pk)
+
+        repository.star_count = repository.star_records.count()
+        return render(request, "repositories/partials/star_toggle_response.html", {"repository": repository, "is_starred": created})
 
 
 DETAIL_TAG_LIMIT = 5

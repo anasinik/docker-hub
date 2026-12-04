@@ -1,8 +1,13 @@
+import re
+from datetime import timedelta
+
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from accounts.forms import ProfileForm
 from accounts.models import Badge, Role, User
+from repositories.models import Repository, RepositoryStar, Visibility
 
 PASSWORD = "Tr1cky-pass-2025"
 
@@ -229,3 +234,122 @@ class ProfileUpdateViewTests(TestCase):
         self.post_profile(email="alice.new@example.com")
 
         self.assertEqual(self.client.get(reverse("accounts:profile")).status_code, 200)
+
+class UserProfileListStarTests(TestCase):
+    url = reverse("repositories:list")
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.alice = User.objects.create_user(username="alice", email="alice@example.com", password=PASSWORD)
+        cls.bob = User.objects.create_user(username="bob1", email="bob@example.com", password=PASSWORD)
+        cls.carol = User.objects.create_user(username="carol", email="carol@example.com", password=PASSWORD)
+
+    def get_star_counts(self, response):
+        return {repository.name: repository.star_count for repository in response.context["repositories"]}
+
+    def get_rendered_star_counts(self, response):
+        pattern = re.compile(r'<span class="repo-card-stars">.*?</svg>\s*(\d+)\s*</span>', re.DOTALL)
+        return [int(count) for count in pattern.findall(response.content.decode())]
+
+    def test_repository_without_stars_shows_zero(self):
+        Repository.objects.create(owner=self.alice, name="no-stars")
+        self.client.force_login(self.alice)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(self.get_star_counts(response), {"no-stars": 0})
+        self.assertEqual(self.get_rendered_star_counts(response), [0])
+
+    def test_star_count_is_displayed(self):
+        repository = Repository.objects.create(owner=self.alice, name="starred")
+        RepositoryStar.objects.create(repository=repository, user=self.bob)
+        RepositoryStar.objects.create(repository=repository, user=self.carol)
+        self.client.force_login(self.alice)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(self.get_star_counts(response), {"starred": 2})
+        self.assertEqual(self.get_rendered_star_counts(response), [2])
+
+    def test_each_repository_shows_its_own_star_count(self):
+        popular = Repository.objects.create(owner=self.alice, name="popular")
+        quiet = Repository.objects.create(owner=self.alice, name="quiet")
+        Repository.objects.create(owner=self.alice, name="unnoticed")
+        RepositoryStar.objects.create(repository=popular, user=self.bob)
+        RepositoryStar.objects.create(repository=popular, user=self.carol)
+        RepositoryStar.objects.create(repository=quiet, user=self.bob)
+        self.client.force_login(self.alice)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(self.get_star_counts(response), {"popular": 2, "quiet": 1, "unnoticed": 0})
+        self.assertCountEqual(self.get_rendered_star_counts(response), [2, 1, 0])
+
+    def test_every_repository_card_has_a_star(self):
+        for name in ("first", "second", "third"):
+            Repository.objects.create(owner=self.alice, name=name)
+        self.client.force_login(self.alice)
+
+        response = self.client.get(self.url)
+
+        self.assertContains(response, 'class="repo-card-stars"', count=3)
+
+    def test_star_count_of_private_repository_is_displayed(self):
+        repository = Repository.objects.create(owner=self.alice, name="secret-app", visibility=Visibility.PRIVATE)
+        RepositoryStar.objects.create(repository=repository, user=self.bob)
+        self.client.force_login(self.alice)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(self.get_star_counts(response), {"secret-app": 1})
+        self.assertEqual(self.get_rendered_star_counts(response), [1])
+
+    def test_repository_starred_by_user_is_not_listed_when_owned_by_someone_else(self):
+        others = Repository.objects.create(owner=self.bob, name="bobs-app")
+        Repository.objects.create(owner=self.alice, name="alices-app")
+        RepositoryStar.objects.create(repository=others, user=self.alice)
+        self.client.force_login(self.alice)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(self.get_star_counts(response), {"alices-app": 0})
+        self.assertNotContains(response, "bobs-app")
+
+    def test_stars_do_not_change_the_order(self):
+        older = Repository.objects.create(owner=self.alice, name="older")
+        newer = Repository.objects.create(owner=self.alice, name="newer")
+        now = timezone.now()
+        Repository.objects.filter(pk=newer.pk).update(updated_at=now)
+        Repository.objects.filter(pk=older.pk).update(updated_at=now - timedelta(hours=1))
+        RepositoryStar.objects.create(repository=older, user=self.bob)
+        RepositoryStar.objects.create(repository=older, user=self.carol)
+        self.client.force_login(self.alice)
+
+        names = [repository.name for repository in self.client.get(self.url).context["repositories"]]
+
+        self.assertEqual(names, ["newer", "older"])
+
+    def test_star_count_is_displayed_on_later_pages(self):
+        for i in range(12):
+            Repository.objects.create(owner=self.alice, name=f"app-{i:02d}")
+        oldest = Repository.objects.create(owner=self.alice, name="oldest")
+        Repository.objects.filter(pk=oldest.pk).update(updated_at=timezone.now() - timedelta(days=1))
+        RepositoryStar.objects.create(repository=oldest, user=self.bob)
+        self.client.force_login(self.alice)
+
+        response = self.client.get(self.url, {"page": 2})
+
+        self.assertEqual(self.get_star_counts(response), {"oldest": 1})
+        self.assertEqual(self.get_rendered_star_counts(response), [1])
+
+    def test_star_count_is_displayed_in_htmx_partial(self):
+        repository = Repository.objects.create(owner=self.alice, name="starred")
+        RepositoryStar.objects.create(repository=repository, user=self.bob)
+        self.client.force_login(self.alice)
+
+        response = self.client.get(self.url, headers={"HX-Request": "true"})
+
+        self.assertTemplateUsed(response, "repositories/partials/repository_content.html")
+        self.assertTemplateNotUsed(response, "repositories/repository_list.html")
+        self.assertNotContains(response, "<html")
+        self.assertEqual(self.get_rendered_star_counts(response), [1])

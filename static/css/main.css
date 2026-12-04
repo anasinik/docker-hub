@@ -850,16 +850,6 @@ a.button-danger {
     color: #991b1b;
 }
 
-.starred-by-user {
-    padding: 0.2rem 0.5rem;
-    border-radius: 999px;
-    background: #fef3c7;
-    color: #92400e;
-    font-size: 0.7rem;
-    font-weight: 600;
-    white-space: nowrap;
-}
-
 /* User cards */
 
 .user-card {
@@ -877,6 +867,14 @@ a.button-danger {
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 0.5rem;
+}
+
+.user-card-fullname {
+    margin: -0.25rem 0 0.25rem;
+    color: #1f2933;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
 }
 
 .user-card-meta {
@@ -1014,6 +1012,59 @@ a.button-danger {
 .user-search .search-actions .button:focus-visible {
     outline: 3px solid rgba(29, 99, 237, 0.2);
     outline-offset: 2px;
+}
+
+/* Star button */
+
+.star-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.5rem 1rem;
+    border: 1px solid #c3ccd6;
+    border-radius: 4px;
+    background: #fff;
+    color: #1f2933;
+    font: inherit;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+        border-color 0.15s ease,
+        background-color 0.15s ease;
+}
+
+.star-button:hover {
+    border-color: #d69e36;
+    background: #fffaf0;
+}
+
+.star-button:focus-visible {
+    outline: 3px solid rgba(214, 158, 54, 0.35);
+    outline-offset: 2px;
+}
+
+.star-button svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linejoin: round;
+}
+
+.star-button.is-starred {
+    border-color: #e8c27a;
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.star-button.is-starred svg {
+    fill: #d69e36;
+    stroke: #d69e36;
+}
+
+.detail-actions.htmx-request .star-button {
+    opacity: 0.6;
+    cursor: progress;
 }
 
 /* User badge assignment */
@@ -1503,4 +1554,12 @@ a.button-danger {
 
 .query-examples a {
     text-decoration: none;
+}
+.profile-starred {
+    margin-top: 2.5rem;
+}
+
+.profile-starred .section-header h2 {
+    margin: 0;
+    font-size: 1.25rem;
 }

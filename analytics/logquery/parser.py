@@ -133,10 +133,10 @@ class Parser:
         self._advance()
 
         if self._peek().type is TokenType.OP:
-            # timestamp>=2027-01-10T08:00 is read as ...T08 followed by ":" and "00"
+            # timestamp>=2027-01-10T08:00 is read as ...T08 followed by ":" and "00",
+            # so the error points at that unexpected operator
             raise self._error(
-                f'A value with "{self._peek().value}" must be in quotes, e.g. timestamp>="2027-01-10 08:00"',
-                value,
+                f'A value with "{self._peek().value}" must be in quotes, e.g. timestamp>="2027-01-10 08:00"'
             )
 
         self.conditions += 1

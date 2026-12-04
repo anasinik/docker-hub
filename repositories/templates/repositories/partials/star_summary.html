@@ -1,0 +1,15 @@
+<span id="star-summary"{% if oob %} hx-swap-oob="true"{% endif %}>
+    <span class="star-count">
+        <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="currentColor"
+            aria-hidden="true"
+        >
+            <path d="M12 2.5l2.93 5.94 6.56.95-4.75 4.63 1.12 6.53L12 17.47l-5.86 3.08 1.12-6.53-4.75-4.63 6.56-.95L12 2.5z"/>
+        </svg>
+        {{ repository.star_count|default:0 }}
+    </span>
+</span>
