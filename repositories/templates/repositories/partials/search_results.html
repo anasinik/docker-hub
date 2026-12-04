@@ -1,11 +1,11 @@
+{% load cache %}
 <div id="search-results" aria-live="polite">
 
     <p class="search-results-count">
         {{ paginator.count }} result{{ paginator.count|pluralize }}
     </p>
 
-    {% if repositories %}
-        {% load cache %}
+    {% if paginator.count %}
         {% if is_default_search %}
             {% cache 60 explore_repositories public_version page_obj.number %}
                 {% include "repositories/partials/repository_list.html" with repositories=repositories only %}
