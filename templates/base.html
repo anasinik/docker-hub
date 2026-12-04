@@ -55,8 +55,17 @@
                         Accounts
                     </a>
 
+                    <a href="{% url 'analytics:log_search' %}" class="nav-button">
+                        Analytics
+                    </a>
+
                 {% endif %}
-                <span>{{ user.username }}</span>
+                {% if user.is_super_admin %}
+                    <a href="{% url 'accounts:admin_list' %}" class="nav-button">
+                        Administrators
+                    </a>
+                {% endif %}
+                <a href="{% url 'accounts:profile' %}" title="Your profile">{{ user.username }}</a>
 
                 <form action="{% url 'accounts:logout' %}" method="post" class="nav-logout">
                     {% csrf_token %}

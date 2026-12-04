@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+
+{% block title %}Profile · Docker Hub{% endblock %}
+
+{% block content %}
+    <section class="form-card" aria-labelledby="profile-title">
+        <h1 id="profile-title">{{ user.username }}</h1>
+
+        <dl class="profile-details">
+            <dt>Name</dt>
+            <dd>{{ user.get_full_name|default:"Not set" }}</dd>
+
+            <dt>Email</dt>
+            <dd>{{ user.email }}</dd>
+
+            <dt>Role</dt>
+            <dd>{{ user.get_role_display }}</dd>
+
+            {% if user.is_regular_user %}
+                <dt>Publisher badge</dt>
+                <dd>
+                    {% if user.badge == "VERIFIED_PUBLISHER" %}
+                        <span class="repo-badge verified">Verified Publisher</span>
+                    {% elif user.badge == "SPONSORED_OSS" %}
+                        <span class="repo-badge sponsored">Sponsored OSS</span>
+                    {% else %}
+                        None
+                    {% endif %}
+                </dd>
+
+                <dt>Images</dt>
+                <dd><code>{{ user.username }}/&lt;repository&gt;</code></dd>
+            {% endif %}
+
+            <dt>Member since</dt>
+            <dd>{{ user.date_joined|date:"M j, Y" }}</dd>
+        </dl>
+
+        <div class="profile-actions">
+            <a href="{% url 'accounts:profile_edit' %}" class="button-primary button-inline">Edit profile</a>
+            <a href="{% url 'accounts:password_change' %}">Change password</a>
+        </div>
+    </section>
+    {% if user.is_regular_user %}
+        <section class="profile-starred" id="starred" aria-labelledby="starred-title">
+            <div class="section-header">
+                <h2 id="starred-title">Starred repositories</h2>
+                <span class="tag-count">{{ paginator.count }}</span>
+            </div>
+
+            {% if starred_repositories %}
+                {% include "repositories/partials/repository_list.html" with repositories=starred_repositories only %}
+
+                {% if is_paginated %}
+                    <nav class="pagination" aria-label="Starred repositories pages">
+                        {% if page_obj.has_previous %}
+                            <a href="?page={{ page_obj.previous_page_number }}#starred">Previous</a>
+                        {% endif %}
+                        <span>Page {{ page_obj.number }} of {{ paginator.num_pages }}</span>
+                        {% if page_obj.has_next %}
+                            <a href="?page={{ page_obj.next_page_number }}#starred">Next</a>
+                        {% endif %}
+                    </nav>
+                {% endif %}
+            {% else %}
+                <div class="search-empty">
+                    <p>You haven't starred any repositories yet.</p>
+                    <a href="{% url 'repository_search' %}" class="section-link">Explore public repositories</a>
+                </div>
+            {% endif %}
+        </section>
+    {% endif %}
+{% endblock %}

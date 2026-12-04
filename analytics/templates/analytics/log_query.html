@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Query builder | Analytics | Docker Hub{% endblock %}
+
+{% block content %}
+    <header class="section-header">
+        <div>
+            <h1>Analytics</h1>
+            <p>Search application logs with AND, OR, NOT and parentheses.</p>
+        </div>
+    </header>
+
+    {% include "analytics/partials/tabs.html" with active="query" %}
+
+    <form method="get" action="{% url 'analytics:log_query' %}" class="log-search log-query" novalidate>
+        {# filled by query-builder.js; without JavaScript the query is typed in the field below #}
+        <div id="query-builder" class="query-builder" data-query-field="{{ form.q.id_for_label }}" hidden></div>
+
+        <div class="form-field{% if form.q.errors %} has-error{% endif %}">
+            <label for="{{ form.q.id_for_label }}">{{ form.q.label }}</label>
+            {{ form.q }}
+            {% if form.q.errors %}<div class="field-errors" role="alert">{{ form.q.errors }}</div>{% endif %}
+            <p class="query-builder-notice help-text" hidden>
+                The query was typed by hand. A change in the builder replaces it.
+            </p>
+            <p class="help-text">
+                Conditions look like <code>level:ERROR</code>, <code>message:"timed out"</code> or
+                <code>http_status&gt;=500</code>; values with spaces or <code>:</code> go in quotes.
+                Combine them with <code>AND</code>, <code>OR</code>, <code>NOT</code> and parentheses.
+            </p>
+        </div>
+
+        <div class="search-actions">
+            <button type="submit" class="button-primary button-inline">Search</button>
+            {% if form.is_bound %}
+                <a href="{% url 'analytics:log_query' %}" class="filter-clear">Clear</a>
+            {% endif %}
+        </div>
+    </form>
+
+    {% if elasticsearch_query %}
+        <section class="query-result">
+            <p class="search-results-count">The query is valid.</p>
+            <details>
+                <summary>Elasticsearch query</summary>
+                <pre>{{ elasticsearch_query }}</pre>
+            </details>
+        </section>
+    {% elif not form.is_bound %}
+        <section class="query-examples">
+            <h2>Examples</h2>
+            <ul>
+                {% for example in examples %}
+                    <li><a href="?q={{ example|urlencode }}"><code>{{ example }}</code></a></li>
+                {% endfor %}
+            </ul>
+        </section>
+    {% endif %}
+
+    {{ builder_fields|json_script:"query-builder-fields" }}
+    {% if builder_tree %}{{ builder_tree|json_script:"query-builder-tree" }}{% endif %}
+    <script src="{% static 'js/query-builder.js' %}" defer></script>
+{% endblock %}
