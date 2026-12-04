@@ -10,10 +10,10 @@ dockerhub/      Django project (settings, root URLs, WSGI/ASGI)
 accounts/       Custom user model (AUTH_USER_MODEL = accounts.User)
 core/           Home page and health check endpoint
 repositories/   Image repositories (create, list own, edit settings, delete, ...)
-analytics/      Log analytics: Elasticsearch connection, log index and log shipping
+analytics/      Log analytics: Elasticsearch connection, log index, log shipping and query language
 templates/      Shared templates (base.html)
 static/         Shared static files
-docs/           Class diagram
+docs/           Class diagram, log query language
 docker/         Configuration of the docker containers
 ```
 
@@ -411,6 +411,25 @@ The query is built in [analytics/search.py](analytics/search.py)
 (`build_search`), so it can be tested without Elasticsearch. If Elasticsearch
 is not reachable, the page shows an error instead of failing; if the log
 index does not exist yet, the search returns no results.
+
+### Log query language
+
+Complex queries with `AND`, `OR`, `NOT` and parentheses, for example
+`(level:WARNING OR level:ERROR) AND message:"error occured"`, are parsed by
+[analytics/logquery/](analytics/logquery/) (lexer, recursive descent parser,
+translator) into an Elasticsearch `bool` query:
+
+```python
+from analytics.logquery import QuerySyntaxError, parse_query
+
+parse_query('level:ERROR AND message:"timed out"')
+# {'bool': {'must': [{'constant_score': {'filter': {'term': {'level': 'ERROR'}}}},
+#                    {'match_phrase': {'message': 'timed out'}}]}}
+```
+
+Invalid queries raise `QuerySyntaxError` with a message and a position. The
+fields, operators, grammar and limits are described in
+[docs/log-query-syntax.md](docs/log-query-syntax.md).
 
 ## Container registry
 
