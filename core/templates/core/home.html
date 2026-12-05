@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load cache %}
 
 {% block content %}
     <section class="home-intro">
@@ -17,6 +18,8 @@
             </a>
         </div>
 
-        {% include "repositories/partials/repository_list.html" with repositories=repositories only %}
+        {% cache 60 home_repositories public_version %}
+            {% include "repositories/partials/repository_list.html" with repositories=repositories only %}
+        {% endcache %}
     </section>
 {% endblock %}
