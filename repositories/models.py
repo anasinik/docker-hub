@@ -62,6 +62,14 @@ class Repository(models.Model):
                 name="unique_repository_per_owner",
                 violation_error_message="You already have a repository with this name.",
             ),
+            # Official repositories have no owner prefix (path is only "name"),
+            # so their names must be unique across all admins.
+            models.UniqueConstraint(
+                fields=["name"],
+                condition=models.Q(is_official=True),
+                name="unique_official_repository_name",
+                violation_error_message="An official repository with this name already exists.",
+            ),
         ]
 
     def __str__(self):

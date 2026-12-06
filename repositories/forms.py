@@ -40,6 +40,25 @@ class RepositoryForm(forms.ModelForm):
         return name
 
 
+class OfficialRepositoryForm(RepositoryForm):
+    """An admin creates an official repository.
+
+    Official repositories are addressed only by ``name`` (no owner prefix), so
+    the name must be unique among official repositories. ``owner`` is the admin
+    who created it and is kept only for the record: all admins manage it.
+    """
+
+    def __init__(self, *args, owner, **kwargs):
+        super().__init__(*args, owner=owner, **kwargs)
+        self.instance.is_official = True
+
+    def clean_name(self):
+        name = self.cleaned_data["name"]
+        if Repository.objects.filter(is_official=True, name=name).exists():
+            raise ValidationError("An official repository with this name already exists.", code="unique")
+        return name
+
+
 class RepositorySettingsForm(forms.ModelForm):
     """Change the description and visibility of an existing repository.
 

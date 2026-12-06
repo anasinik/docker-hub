@@ -14,7 +14,7 @@
             This cannot be undone.
         </p>
 
-        <form method="post" action="{% url 'repositories:delete' repository.pk %}">
+        <form method="post" action="{% url delete_url_name repository.pk %}">
             {% csrf_token %}
 
             {% for field in form %}
@@ -34,7 +34,7 @@
         </form>
 
         <p class="auth-switch">
-            <a href="{% url 'repositories:settings' repository.pk %}">Cancel</a>
+            <a href="{% url settings_url_name repository.pk %}">Cancel</a>
         </p>
     </section>
 {% endblock %}

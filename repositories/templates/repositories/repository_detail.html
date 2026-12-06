@@ -58,7 +58,12 @@
                 </div>
             </div>
 
-            {% if user == repository.owner %}
+            {% if repository.is_official and user.is_admin %}
+                {# Every admin manages every official repository (issue #28). #}
+                <a href="{% url 'repositories:official_settings' repository.pk %}" class="button-primary button-inline detail-actions">
+                    Settings
+                </a>
+            {% elif not repository.is_official and user == repository.owner %}
                 <a href="{% url 'repositories:settings' repository.pk %}" class="button-primary button-inline detail-actions">
                     Settings
                 </a>
