@@ -4,19 +4,26 @@ from zoneinfo import ZoneInfo
 
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
-from elasticsearch import ConnectionError as ESConnectionError
+from django.utils.safestring import mark_safe
+from elasticsearch import ApiError, BadRequestError, ConnectionError as ESConnectionError
 from elasticsearch_dsl import Search
 from elasticsearch_dsl.response import Response
 
 from accounts.models import Role, User
 from analytics.forms import LogSearchForm
 from analytics.search import (
+    HIGHLIGHT,
+    HIGHLIGHT_END,
+    HIGHLIGHT_START,
     MAX_RESULT_WINDOW,
     LogHit,
+    LogQueryRejected,
     LogSearchCriteria,
     LogSearchError,
     LogSearchResult,
+    build_query_search,
     build_search,
+    query_logs,
     search_logs,
 )
 
@@ -26,10 +33,12 @@ BELGRADE = ZoneInfo("Europe/Belgrade")
 
 def es_response(search, documents=(), total=None, relation="eq"):
     """An Elasticsearch response for ``search`` with the given ``_source`` documents."""
-    hits = [
-        {"_index": "dockerhub-logs", "_id": str(i), "_score": document.pop("_score", None), "_source": document}
-        for i, document in enumerate(documents)
-    ]
+    hits = []
+    for i, document in enumerate(documents):
+        hit = {"_index": "dockerhub-logs", "_id": str(i), "_score": document.pop("_score", None)}
+        if "_highlight" in document:
+            hit["highlight"] = {"message": [document.pop("_highlight")]}
+        hits.append({**hit, "_source": document})
     body = {
         "took": 1,
         "timed_out": False,
@@ -94,6 +103,12 @@ class BuildSearchTests(SimpleTestCase):
         self.assertEqual(query["should"], [{"match_phrase": {"message": {"query": "error occured", "boost": 2}}}])
         self.assertEqual(body["sort"], ["_score", {"timestamp": {"order": "desc"}}])
 
+    def test_text_is_highlighted_in_the_message(self):
+        self.assertEqual(self.query(text="registry")["highlight"], HIGHLIGHT)
+
+    def test_without_text_nothing_is_highlighted(self):
+        self.assertNotIn("highlight", self.query(levels=("ERROR",)))
+
     def test_all_criteria_are_combined(self):
         body = self.query(
             after=datetime(2026, 11, 1, tzinfo=dt_timezone.utc), levels=("ERROR",), text="registry"
@@ -103,6 +118,25 @@ class BuildSearchTests(SimpleTestCase):
         self.assertEqual(len(query["filter"]), 2)
         self.assertIn({"terms": {"level": ["ERROR"]}}, query["filter"])
         self.assertEqual(len(query["must"]), 1)
+
+
+class BuildQuerySearchTests(SimpleTestCase):
+    query = {"bool": {"must": [{"term": {"level": "ERROR"}}, {"match": {"message": {"query": "boom"}}}]}}
+
+    def test_sends_the_translated_query(self):
+        self.assertEqual(build_query_search(self.query).to_dict()["query"], self.query)
+
+    def test_sorted_by_relevance_then_newest_first(self):
+        self.assertEqual(build_query_search(self.query).to_dict()["sort"], ["_score", {"timestamp": {"order": "desc"}}])
+
+    def test_message_is_highlighted(self):
+        body = build_query_search(self.query).to_dict()
+
+        self.assertEqual(body["highlight"], HIGHLIGHT)
+        self.assertEqual(body["highlight"]["number_of_fragments"], 0)
+
+    def test_missing_index_returns_no_results_instead_of_error(self):
+        self.assertTrue(build_query_search(self.query)._params["ignore_unavailable"])
 
 
 @mock.patch.object(Search, "execute", autospec=True)
@@ -174,8 +208,73 @@ class SearchLogsTests(SimpleTestCase):
     def test_elasticsearch_errors_become_log_search_error(self, execute):
         execute.side_effect = ESConnectionError("connection refused")
 
-        with self.assertRaises(LogSearchError):
+        with self.assertRaises(LogSearchError) as raised:
             search_logs(LogSearchCriteria())
+
+        self.assertNotIsInstance(raised.exception, LogQueryRejected)
+
+    def test_bad_request_becomes_log_query_rejected(self, execute):
+        meta = mock.Mock(status=400)
+        execute.side_effect = BadRequestError("search_phase_execution_exception", meta, {"error": "too_many_clauses"})
+
+        with self.assertRaises(LogQueryRejected):
+            search_logs(LogSearchCriteria())
+
+    def test_other_api_errors_are_not_rejected_queries(self, execute):
+        execute.side_effect = ApiError("unavailable", mock.Mock(status=503), {})
+
+        with self.assertRaises(LogSearchError) as raised:
+            search_logs(LogSearchCriteria())
+
+        self.assertNotIsInstance(raised.exception, LogQueryRejected)
+
+    def test_highlighted_message(self, execute):
+        execute.side_effect = lambda search: es_response(
+            search,
+            [{
+                "timestamp": "2026-11-28T10:00:00.000+00:00",
+                "level": "ERROR",
+                "message": "Registry <b> unavailable",
+                "_highlight": f"{HIGHLIGHT_START}Registry{HIGHLIGHT_END} <b> unavailable",
+            }],
+        )
+
+        hit = search_logs(LogSearchCriteria(text="registry")).hits[0]
+
+        # the message is escaped, only the <mark> tags are HTML
+        self.assertEqual(hit.highlighted_message, "<mark>Registry</mark> &lt;b&gt; unavailable")
+        self.assertEqual(hit.message, "Registry <b> unavailable")
+
+    def test_without_highlight_the_message_is_not_highlighted(self, execute):
+        execute.side_effect = lambda search: es_response(
+            search, [{"timestamp": "2026-11-28T10:00:00.000+00:00", "level": "INFO", "message": "Started"}]
+        )
+
+        self.assertEqual(search_logs(LogSearchCriteria()).hits[0].highlighted_message, "")
+
+
+@mock.patch.object(Search, "execute", autospec=True)
+class QueryLogsTests(SimpleTestCase):
+
+    def test_runs_the_query_for_the_given_page(self, execute):
+        execute.side_effect = lambda search: es_response(
+            search, [{"timestamp": "2026-11-28T10:00:00.000+00:00", "level": "ERROR", "message": "boom"}], total=61
+        )
+        query = {"term": {"level": "ERROR"}}
+
+        result = query_logs(query, page=2, per_page=30)
+
+        body = execute.call_args.args[0].to_dict()
+        self.assertEqual(body["query"], query)
+        self.assertEqual((body["from"], body["size"]), (30, 30))
+        self.assertEqual(body["track_total_hits"], MAX_RESULT_WINDOW)
+        self.assertEqual(result.total, 61)
+        self.assertEqual(result.hits[0].message, "boom")
+
+    def test_page_outside_result_window_is_rejected(self, execute):
+        with self.assertRaises(ValueError):
+            query_logs({"match_all": {}}, page=0)
+        execute.assert_not_called()
 
 
 class LogSearchFormTests(SimpleTestCase):
@@ -396,6 +495,15 @@ class LogSearchViewTests(TestCase):
         response = self.client.get(self.url, {"page": "5"})
 
         self.assertEqual(response.status_code, 404)
+
+    def test_highlighted_message_is_shown(self, search_logs):
+        search_logs.return_value = self.result(
+            self.hit("Registry unavailable", highlighted_message=mark_safe("<mark>Registry</mark> unavailable"))
+        )
+
+        response = self.client.get(self.url, {"text": "registry"})
+
+        self.assertContains(response, "<mark>Registry</mark> unavailable")
 
     def test_elasticsearch_unavailable_shows_error(self, search_logs):
         search_logs.side_effect = LogSearchError("connection refused")

@@ -8,9 +8,9 @@ The grammar is described in docs/log-query-syntax.md.
 
 from analytics.logquery.errors import QuerySyntaxError
 from analytics.logquery.parser import parse
-from analytics.logquery.translator import to_elasticsearch
+from analytics.logquery.translator import ranks_by_relevance, to_elasticsearch
 
-__all__ = ["QuerySyntaxError", "parse", "parse_query", "to_elasticsearch"]
+__all__ = ["QuerySyntaxError", "parse", "parse_query", "ranks_by_relevance", "to_elasticsearch"]
 
 
 def parse_query(text):

@@ -1,0 +1,50 @@
+{# results of a log search, shared by the simple search and the query builder #}
+{% if search_error %}
+    <p class="message message-error" role="alert">{{ search_error }}</p>
+{% elif result %}
+    <p class="search-results-count">
+        {% if not result.total_is_exact %}At least {% endif %}{{ result.total }} log entr{{ result.total|pluralize:"y,ies" }}{% if ranked_by_relevance %}, most relevant first{% else %}, newest first{% endif %}
+    </p>
+
+    {% if entries %}
+        <div class="tags-table-wrapper">
+            <table class="tags-table log-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Time</th>
+                        <th scope="col">Level</th>
+                        <th scope="col">Logger</th>
+                        <th scope="col">Message</th>
+                        {% if ranked_by_relevance %}<th scope="col">Score</th>{% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for entry in entries %}
+                        <tr>
+                            <td class="tag-date">
+                                <time datetime="{{ entry.timestamp|date:'c' }}">{{ entry.timestamp|date:"Y-m-d H:i:s" }}</time>
+                            </td>
+                            <td><span class="log-level log-level-{{ entry.level|lower }}">{{ entry.level }}</span></td>
+                            <td class="log-logger">{{ entry.logger }}</td>
+                            <td class="log-message">
+                                {# highlighted_message is escaped in analytics.search, only <mark> is added #}
+                                {% if entry.highlighted_message %}{{ entry.highlighted_message }}{% else %}{{ entry.message }}{% endif %}
+                                {% if entry.exception %}
+                                    <details>
+                                        <summary>Exception</summary>
+                                        <pre>{{ entry.exception }}</pre>
+                                    </details>
+                                {% endif %}
+                            </td>
+                            {% if ranked_by_relevance %}<td>{{ entry.score|floatformat:2 }}</td>{% endif %}
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        {% include "partials/pagination.html" with pagination_label="Log result pages" %}
+    {% else %}
+        <p class="search-empty">{{ empty_message }}</p>
+    {% endif %}
+{% endif %}

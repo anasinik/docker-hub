@@ -1288,6 +1288,13 @@ a.button-danger {
     word-break: break-word;
 }
 
+.log-message mark {
+    padding: 0 0.1rem;
+    border-radius: 2px;
+    background: #fff3a3;
+    color: inherit;
+}
+
 .log-message details {
     margin-top: 0.5rem;
 }
@@ -1532,6 +1539,10 @@ a.button-danger {
     border-radius: 6px;
     background: #fff;
     font-size: 0.8125rem;
+}
+
+.query-result-dsl {
+    margin-bottom: 1rem;
 }
 
 .query-result summary {

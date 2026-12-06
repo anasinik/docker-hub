@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static tz %}
 
 {% block title %}Query builder | Analytics | Docker Hub{% endblock %}
 
@@ -36,16 +36,20 @@
             {% if form.is_bound %}
                 <a href="{% url 'analytics:log_query' %}" class="filter-clear">Clear</a>
             {% endif %}
+            {% get_current_timezone as current_timezone %}
+            <span class="help-text">Times are in {{ current_timezone }}.</span>
         </div>
     </form>
 
     {% if elasticsearch_query %}
-        <section class="query-result">
-            <p class="search-results-count">The query is valid.</p>
-            <details>
+        {# hx-disable: the pagination links are plain links here, the builder is drawn again on every page load #}
+        <section class="query-result" hx-disable>
+            <details class="query-result-dsl">
                 <summary>Elasticsearch query</summary>
                 <pre>{{ elasticsearch_query }}</pre>
             </details>
+
+            {% include "analytics/partials/log_results.html" with empty_message="No log entries match this query." %}
         </section>
     {% elif not form.is_bound %}
         <section class="query-examples">
