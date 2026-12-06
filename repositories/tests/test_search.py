@@ -42,6 +42,12 @@ class RepositorySearchViewTests(TestCase):
         for user in self.voters[:count]:
             RepositoryStar.objects.create(repository=repository, user=user)
 
+    def test_header_search_keeps_the_query(self):
+        response = self.client.get(self.url, {"q": "nginx"})
+
+        self.assertContains(response, 'id="global-search"')
+        self.assertRegex(response.content.decode(), r'id="global-search"[^>]*value="nginx"')
+
     def test_search_page_renders(self):
         response = self.client.get(self.url)
 

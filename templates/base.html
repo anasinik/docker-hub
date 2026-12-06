@@ -31,7 +31,8 @@
                 id="global-search"
                 name="q"
                 placeholder="Search repositories..."
-                value="{{ request.GET.q|default:'' }}"
+                {# only the repository search's own q: other pages use q for something else (e.g. the log query) #}
+                value="{% if request.resolver_match.view_name == 'repository_search' %}{{ request.GET.q|default:'' }}{% endif %}"
             >
 
             <button type="submit">

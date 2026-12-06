@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo
 from django.test import SimpleTestCase
 from django.utils import timezone
 
-from analytics.logquery import QuerySyntaxError, parse_query, to_elasticsearch
+from analytics.logquery import QuerySyntaxError, parse, parse_query, ranks_by_relevance, to_elasticsearch
 from analytics.logquery.nodes import And, Condition, Not, Or
 
 BELGRADE = ZoneInfo("Europe/Belgrade")
@@ -248,3 +248,30 @@ class TranslateErrorTests(SimpleTestCase):
     def test_syntax_errors_come_through(self):
         with self.assertRaisesMessage(QuerySyntaxError, 'This "(" is never closed'):
             parse_query("(level:ERROR")
+
+
+class RanksByRelevanceTests(SimpleTestCase):
+
+    def test_message_condition_ranks_by_relevance(self):
+        for query in (
+            "message:timeout",
+            'level:ERROR AND message:"timed out"',
+            "level:ERROR OR message:timeout",
+            "(level:ERROR AND NOT logger:django) OR message:timeout",
+        ):
+            with self.subTest(query=query):
+                self.assertTrue(ranks_by_relevance(parse(query)))
+
+    def test_query_without_scored_condition_does_not_rank(self):
+        for query in ("level:ERROR", "level:ERROR OR http_status>=500", 'username:ana AND timestamp>2027-01-10'):
+            with self.subTest(query=query):
+                self.assertFalse(ranks_by_relevance(parse(query)))
+
+    def test_message_under_not_does_not_rank(self):
+        # must_not only excludes hits, it adds nothing to the score
+        for query in ("NOT message:timeout", "level:ERROR AND NOT message:timeout", "NOT NOT message:timeout"):
+            with self.subTest(query=query):
+                self.assertFalse(ranks_by_relevance(parse(query)))
+
+    def test_field_name_is_case_insensitive(self):
+        self.assertTrue(ranks_by_relevance(Condition("MESSAGE", ":", "timeout")))

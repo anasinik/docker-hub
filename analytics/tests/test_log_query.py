@@ -1,8 +1,10 @@
 import json
+from datetime import datetime, timezone as dt_timezone
 from unittest import mock
 
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
+from django.utils.safestring import mark_safe
 
 from accounts.models import Role, User
 from analytics.forms import LogQueryForm, builder_fields
@@ -10,7 +12,7 @@ from analytics.logquery import parse_query
 from analytics.logquery.fields import FIELDS
 from analytics.logquery.nodes import Condition
 from analytics.logquery.parser import MAX_QUERY_LENGTH
-from analytics.search import LogSearchResult
+from analytics.search import MAX_RESULT_WINDOW, LogHit, LogQueryRejected, LogSearchError, LogSearchResult
 
 PASSWORD = "Tr1cky-pass-2026"
 EXAMPLE = '(level:WARNING OR level:ERROR) AND message:"error occured"'
@@ -96,6 +98,21 @@ class LogQueryViewTests(TestCase):
 
     def setUp(self):
         self.client.force_login(self.admin)
+        patcher = mock.patch("analytics.views.query_logs", return_value=LogSearchResult())
+        self.query_logs = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def result(self, *hits, total=None, exact=True):
+        return LogSearchResult(hits=list(hits), total=len(hits) if total is None else total, total_is_exact=exact)
+
+    def hit(self, message="Repository created", level="INFO", **fields):
+        return LogHit(
+            timestamp=fields.pop("timestamp", datetime(2026, 11, 28, 9, 0, tzinfo=dt_timezone.utc)),
+            level=level,
+            logger=fields.pop("logger", "repositories.views"),
+            message=message,
+            **fields,
+        )
 
     def json_script(self, response, element_id):
         """The data that the template passed to the query builder with json_script."""
@@ -149,7 +166,7 @@ class LogQueryViewTests(TestCase):
 
         self.assertTrue(response.context["form"].is_valid())
         self.assertEqual(json.loads(response.context["elasticsearch_query"]), parse_query(EXAMPLE))
-        self.assertContains(response, "The query is valid.")
+        self.assertContains(response, "Elasticsearch query")
         self.assertContains(response, "match_phrase")
 
     def test_valid_query_is_sent_back_to_the_builder_as_a_tree(self):
@@ -176,17 +193,155 @@ class LogQueryViewTests(TestCase):
         self.assertContains(response, "Expected AND, OR or the end of the query, found &quot;level&quot;")
         self.assertNotIn("builder_tree", response.context)
         self.assertNotIn("elasticsearch_query", response.context)
+        self.query_logs.assert_not_called()
 
     def test_empty_query_shows_the_required_error(self):
         response = self.client.get(self.url, {"q": ""})
 
         self.assertContains(response, "Build a query above or type one.")
+        self.query_logs.assert_not_called()
 
     def test_valid_query_is_logged(self):
         with self.assertLogs("analytics.views", level="INFO") as logs:
             self.client.get(self.url, {"q": "level:ERROR"})
 
-        self.assertIn("Log query: q='level:ERROR' by=admin", logs.output[0])
+        self.assertIn("Log query: q='level:ERROR' page=1 results=0 by=admin", logs.output[0])
+
+    def test_empty_page_does_not_search(self):
+        self.client.get(self.url)
+
+        self.query_logs.assert_not_called()
+
+    def test_valid_query_is_sent_to_elasticsearch(self):
+        self.client.get(self.url, {"q": EXAMPLE})
+
+        self.query_logs.assert_called_once_with(parse_query(EXAMPLE), page=1, per_page=50)
+
+    def test_requested_page_is_sent_to_elasticsearch(self):
+        self.query_logs.return_value = self.result(self.hit(), total=120)
+
+        self.client.get(self.url, {"q": "level:ERROR", "page": "3"})
+
+        self.assertEqual(self.query_logs.call_args.kwargs["page"], 3)
+
+    def test_renders_entries(self):
+        self.query_logs.return_value = self.result(
+            self.hit("Registry unavailable", level="ERROR", exception="Traceback: boom"),
+            self.hit("Login failed", level="WARNING", logger="accounts.views"),
+        )
+
+        response = self.client.get(self.url, {"q": "level:ERROR OR level:WARNING"})
+
+        self.assertContains(response, "2 log entries, newest first")
+        self.assertContains(response, "Registry unavailable")
+        self.assertContains(response, "Traceback: boom")
+        self.assertContains(response, "accounts.views")
+        self.assertContains(response, '<span class="log-level log-level-error">ERROR</span>', html=True)
+        # stored in UTC, shown in the site time zone
+        self.assertContains(response, "2026-11-28 10:00:00")
+
+    def test_message_query_is_ranked_by_relevance(self):
+        self.query_logs.return_value = self.result(self.hit("error occured", score=3.25))
+
+        response = self.client.get(self.url, {"q": EXAMPLE})
+
+        self.assertTrue(response.context["ranked_by_relevance"])
+        self.assertContains(response, "1 log entry, most relevant first")
+        self.assertContains(response, '<th scope="col">Score</th>', html=True)
+        self.assertContains(response, "3.25")
+
+    def test_query_without_message_has_no_score_column(self):
+        self.query_logs.return_value = self.result(self.hit(score=1.0))
+
+        response = self.client.get(self.url, {"q": "level:INFO AND NOT message:boom"})
+
+        self.assertFalse(response.context["ranked_by_relevance"])
+        self.assertContains(response, "newest first")
+        self.assertNotContains(response, '<th scope="col">Score</th>', html=True)
+
+    def test_highlighted_message_is_shown(self):
+        self.query_logs.return_value = self.result(
+            self.hit("error occured", highlighted_message=mark_safe("<mark>error</mark> occured"))
+        )
+
+        response = self.client.get(self.url, {"q": "message:error"})
+
+        self.assertContains(response, "<mark>error</mark> occured")
+
+    def test_message_is_escaped(self):
+        self.query_logs.return_value = self.result(self.hit("<script>alert(1)</script>"))
+
+        response = self.client.get(self.url, {"q": "level:INFO"})
+
+        self.assertNotContains(response, "<script>alert(1)</script>")
+        self.assertContains(response, "&lt;script&gt;")
+
+    def test_no_results(self):
+        response = self.client.get(self.url, {"q": "level:CRITICAL"})
+
+        self.assertContains(response, "0 log entries")
+        self.assertContains(response, "No log entries match this query.")
+
+    def test_inexact_total(self):
+        self.query_logs.return_value = self.result(self.hit(), total=MAX_RESULT_WINDOW, exact=False)
+
+        response = self.client.get(self.url, {"q": "level:INFO"})
+
+        self.assertContains(response, f"At least {MAX_RESULT_WINDOW} log entries")
+
+    def test_pagination_keeps_the_query_and_uses_plain_links(self):
+        self.query_logs.return_value = self.result(*[self.hit() for _ in range(50)], total=120)
+
+        response = self.client.get(self.url, {"q": "level:ERROR OR level:WARNING"})
+
+        self.assertTrue(response.context["is_paginated"])
+        self.assertContains(response, "Page 1 of 3")
+        self.assertContains(response, 'href="?q=level%3AERROR+OR+level%3AWARNING&page=2"')
+        # the builder is drawn again on every page load, so htmx must not swap the results
+        self.assertContains(response, '<section class="query-result" hx-disable>')
+
+    def test_invalid_page_returns_404(self):
+        for page in ("abc", "0", str(MAX_RESULT_WINDOW // 50 + 1)):
+            with self.subTest(page=page):
+                response = self.client.get(self.url, {"q": "level:ERROR", "page": page})
+
+                self.assertEqual(response.status_code, 404)
+        self.query_logs.assert_not_called()
+
+    def test_empty_page_after_the_last_returns_404(self):
+        self.query_logs.return_value = self.result(total=10)
+
+        response = self.client.get(self.url, {"q": "level:ERROR", "page": "5"})
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_elasticsearch_unavailable_shows_error(self):
+        self.query_logs.side_effect = LogSearchError("connection refused")
+
+        with self.assertLogs("analytics.views", level="WARNING") as logs:
+            response = self.client.get(self.url, {"q": "level:ERROR"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Log search is unavailable right now.")
+        self.assertIn("Log search failed: connection refused", logs.output[0])
+        # the query and the builder stay, so it can be run again
+        self.assertIn("builder_tree", response.context)
+
+    def test_query_rejected_by_elasticsearch_shows_error(self):
+        self.query_logs.side_effect = LogQueryRejected("too_many_clauses")
+
+        with self.assertLogs("analytics.views", level="WARNING") as logs:
+            response = self.client.get(self.url, {"q": "level:ERROR"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Elasticsearch could not run this query.")
+        self.assertIn("Log search rejected by Elasticsearch: too_many_clauses", logs.output[0])
+
+    def test_header_repository_search_does_not_show_the_log_query(self):
+        # both use the q parameter, the header search box is only for repositories
+        response = self.client.get(self.url, {"q": "level:ERROR"})
+
+        self.assertRegex(response.content.decode(), r'id="global-search"[^>]*value=""')
 
     def test_tabs_on_the_query_builder(self):
         response = self.client.get(self.url)

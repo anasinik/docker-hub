@@ -1,7 +1,9 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from elasticsearch import ApiError, TransportError
+from django.utils.html import escape
+from django.utils.safestring import mark_safe
+from elasticsearch import ApiError, BadRequestError, TransportError
 
 from analytics.documents import LogEntry
 
@@ -10,9 +12,24 @@ LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 # elasticsearch pages only through the first 10 000 hits (index.max_result_window)
 MAX_RESULT_WINDOW = 10_000
 
+# highlight matches in the message
+HIGHLIGHT_START = "\ue000"
+HIGHLIGHT_END = "\ue001"
+HIGHLIGHT = {
+    "fields": {"message": {}},
+    "pre_tags": [HIGHLIGHT_START],
+    "post_tags": [HIGHLIGHT_END],
+    "number_of_fragments": 0,  # the whole message, not only the parts around the matches
+}
+
 
 class LogSearchError(Exception):
     """Elasticsearch could not run the search (unreachable, overloaded, ...)."""
+
+
+class LogQueryRejected(LogSearchError):
+    # Elasticsearch refused the query itself (e.g. too many clauses), trying again will not help
+    pass
 
 
 @dataclass(frozen=True)
@@ -36,6 +53,7 @@ class LogHit:
     message: str
     exception: str = ""
     score: float | None = None
+    highlighted_message: str = ""  # safe HTML: the message with <mark> around the matched words
 
     @classmethod
     def from_document(cls, document):
@@ -46,7 +64,18 @@ class LogHit:
             message=getattr(document, "message", "") or "",
             exception=getattr(document, "exception", "") or "",
             score=getattr(document.meta, "score", None),
+            highlighted_message=highlighted_message(document),
         )
+
+
+def highlighted_message(document):
+    # the highlighted message of the hit as safe HTML, "" when nothing was highlighted
+    highlight = getattr(document.meta, "highlight", None)
+    fragments = getattr(highlight, "message", None) if highlight else None
+    if not fragments:
+        return ""
+    html = escape(fragments[0])
+    return mark_safe(html.replace(HIGHLIGHT_START, "<mark>").replace(HIGHLIGHT_END, "</mark>"))
 
 
 @dataclass(frozen=True)
@@ -58,7 +87,7 @@ class LogSearchResult:
 
 def build_search(criteria):
     # translate 'criteria' into an elasticsearch search over the log index
-    
+
     search = LogEntry.search().params(ignore_unavailable=True)  # no index yet -> no results
 
     timestamp_range = {}
@@ -79,21 +108,34 @@ def build_search(criteria):
             must=[{"match": {"message": {"query": criteria.text, "operator": "and"}}}],
             should=[{"match_phrase": {"message": {"query": criteria.text, "boost": 2}}}],
         )
-        return search.sort("_score", {"timestamp": {"order": "desc"}})
+        return search.sort("_score", {"timestamp": {"order": "desc"}}).extra(highlight=HIGHLIGHT)
 
     return search.sort({"timestamp": {"order": "desc"}})
 
 
-def search_logs(criteria, page=1, per_page=50):
-    # return one page (1-based) of log entries matching criteria
+def build_query_search(elasticsearch_query):
+    # sorted by relevance (only message is scored), the newest first among hits with the same score
+    return (
+        LogEntry.search()
+        .params(ignore_unavailable=True)  # no index yet -> no results
+        .query(elasticsearch_query)
+        .sort("_score", {"timestamp": {"order": "desc"}})
+        .extra(highlight=HIGHLIGHT)
+    )
+
+
+def execute_page(search, page=1, per_page=50):
+    # run 'search' and return one page (1-based) of its log entries
     start = (page - 1) * per_page
     end = min(start + per_page, MAX_RESULT_WINDOW)
     if page < 1 or start >= end:
         raise ValueError(f"Page {page} is outside the first {MAX_RESULT_WINDOW} results.")
 
-    search = build_search(criteria)[start:end].extra(track_total_hits=MAX_RESULT_WINDOW)
+    search = search[start:end].extra(track_total_hits=MAX_RESULT_WINDOW)
     try:
         response = search.execute()
+    except BadRequestError as error:
+        raise LogQueryRejected(str(error)) from error
     except (ApiError, TransportError) as error:
         raise LogSearchError(str(error)) from error
 
@@ -103,3 +145,13 @@ def search_logs(criteria, page=1, per_page=50):
         total=min(total.value, MAX_RESULT_WINDOW),
         total_is_exact=total.relation == "eq",
     )
+
+
+def search_logs(criteria, page=1, per_page=50):
+    # return one page (1-based) of log entries matching criteria (the simple search)
+    return execute_page(build_search(criteria), page, per_page)
+
+
+def query_logs(elasticsearch_query, page=1, per_page=50):
+    # return one page (1-based) of log entries matching a query from the query builder
+    return execute_page(build_query_search(elasticsearch_query), page, per_page)

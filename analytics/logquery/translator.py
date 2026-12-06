@@ -52,3 +52,17 @@ def _condition(condition):
     if field.scored:
         return clause
     return {"constant_score": {"filter": clause}}
+
+
+def ranks_by_relevance(tree):
+    # True when the query has a scored condition (message) outside NOT: under NOT it only
+    # excludes hits (must_not), and without one every hit has the same score
+    match tree:
+        case Condition():
+            field = FIELDS.get(tree.field.lower())
+            return field is not None and field.scored
+        case Not():
+            return False
+        case And(operands=operands) | Or(operands=operands):
+            return any(ranks_by_relevance(operand) for operand in operands)
+    raise TypeError(f"Not a query node: {tree!r}")
