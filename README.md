@@ -52,6 +52,10 @@ The app is then available at http://127.0.0.1:8000/:
 | Repository tags | http://127.0.0.1:8000/repositories/&lt;id&gt;/tags/ |
 | Repository settings (owner) | http://127.0.0.1:8000/repositories/&lt;id&gt;/settings/ |
 | Delete repository (owner) | http://127.0.0.1:8000/repositories/&lt;id&gt;/delete/ |
+| Official repositories (admins) | http://127.0.0.1:8000/repositories/official/ |
+| Create official repository (admins) | http://127.0.0.1:8000/repositories/official/new/ |
+| Official repository settings (admins) | http://127.0.0.1:8000/repositories/official/&lt;id&gt;/settings/ |
+| Delete official repository (admins) | http://127.0.0.1:8000/repositories/official/&lt;id&gt;/delete/ |
 | Django admin | http://127.0.0.1:8000/admin/ |
 | Health check | http://127.0.0.1:8000/health/ |
 
@@ -227,6 +231,30 @@ The images are deleted from the registry first, then the repository with its
 tags and stars, and the user is redirected to "My repositories". If the registry
 cannot be reached, nothing is deleted and the page shows an error, so old images
 never stay behind for a new repository with the same name.
+
+### Official repositories
+
+Admins (the super admin included) manage official repositories at
+`/repositories/official/` ("Official" in the header). An official repository has
+no user prefix: its image path is only the name (for example `nginx`), and it
+shows the "Docker Official Image" badge in Explore and on its page. Explore can
+filter by this badge.
+
+- Admins create them at `/repositories/official/new/` with the same name,
+  description and visibility rules as regular repositories. The name must be
+  unique among official repositories; a user may still have `alice/nginx`.
+- Every admin can change the description and visibility of every official
+  repository at `/repositories/official/<id>/settings/` (the "Settings" button on
+  the repository page) and delete it at `/repositories/official/<id>/delete/`,
+  also when another admin created it. Deleting works like for regular
+  repositories, images first, and then returns to the official list.
+- Private official repositories are visible only to admins; everyone else gets
+  404, and they never appear in Explore.
+- Only admins can push: `docker push registry.example.com/<name>:<tag>`.
+  Everyone can pull public official repositories; regular users and anonymous
+  clients get no push access.
+- Regular users get 403 on these pages and 404 when they open an official
+  repository at the regular `/repositories/<id>/settings/` or `/delete/` URL.
 
 ## Configuration
 
