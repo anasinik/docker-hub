@@ -18,9 +18,10 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.vary import vary_on_headers
 from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView
 
+from accounts.permissions import RegularUserRequiredMixin, has_role
+from repositories.cache import public_version
 from accounts.identifiers import normalize_login_identifier
 from accounts.models import Role
-from accounts.permissions import RegularUserRequiredMixin, has_role
 from repositories.services.registry import auth as registry_auth
 from repositories.services.registry.base import RegistryError
 from repositories.services.registry.events import repositories_to_sync
@@ -173,7 +174,7 @@ class UserRepositoryListView(RegularUserRequiredMixin, ListView):
             Repository.objects
             .filter(owner=self.request.user)
             .select_related("owner")
-            .annotate(star_count=Count("starred_by", distinct=True))
+            .annotate(star_count=Count("starred_by"))
             .order_by("-updated_at", "-pk")
         )
 
@@ -199,7 +200,7 @@ class RepositoryListView(ListView):
             Repository.objects
             .filter(visibility=Visibility.PUBLIC)
             .select_related("owner")
-            .annotate(star_count=Count("starred_by", distinct=True))
+            .annotate(star_count=Count("starred_by"))
         )
 
         official = self.request.GET.get("official")
@@ -244,6 +245,12 @@ class RepositoryListView(ListView):
 
         context["querystring"] = query_params.urlencode()
         context["selected_badges"] = self.request.GET.getlist("badge")
+        context["public_version"] = public_version()
+        context["is_default_search"] = not (
+            self.request.GET.get("q", "").strip()
+            or self.request.GET.get("official")
+            or self.request.GET.getlist("badge")
+        )
 
         return context
     
@@ -256,7 +263,7 @@ class RepositoryDetailView(DetailView):
         queryset = (
             Repository.objects
             .select_related("owner")
-            .annotate(star_count=Count("starred_by", distinct=True))
+            .annotate(star_count=Count("starred_by"))
         )
 
         user = self.request.user
