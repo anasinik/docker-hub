@@ -18,7 +18,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.vary import vary_on_headers
 from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView
 
-from accounts.permissions import RegularUserRequiredMixin, has_role
+from accounts.permissions import AdminRequiredMixin, RegularUserRequiredMixin, has_role
 from repositories.cache import public_version
 from accounts.identifiers import normalize_login_identifier
 from accounts.models import Role
@@ -28,7 +28,7 @@ from repositories.services.registry.events import repositories_to_sync
 from repositories.services.registry.factory import get_registry_client
 from repositories.services.registry.sync import SyncNotConfiguredError, get_sync_client, sync_repository
 
-from .forms import RepositoryDeleteForm, RepositoryForm, RepositorySettingsForm
+from .forms import OfficialRepositoryForm, RepositoryDeleteForm, RepositoryForm, RepositorySettingsForm
 from .models import Repository, RepositoryStar, Tag, Visibility
 
 logger = logging.getLogger(__name__)
@@ -73,6 +73,11 @@ class RepositorySettingsView(RegularUserRequiredMixin, UpdateView):
     form_class = RepositorySettingsForm
     template_name = "repositories/repository_settings.html"
     context_object_name = "repository"
+    # Overridden by the official repository views (issue #28), which reuse
+    # this view and its templates under /repositories/official/.
+    settings_url_name = "repositories:settings"
+    delete_url_name = "repositories:delete"
+    log_label = "Repository"
 
     def get_queryset(self):
         return Repository.objects.filter(owner=self.request.user).select_related("owner")
@@ -80,15 +85,23 @@ class RepositorySettingsView(RegularUserRequiredMixin, UpdateView):
     def get_success_url(self):
         return reverse("repositories:detail", args=[self.object.pk])
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["settings_url_name"] = self.settings_url_name
+        context["delete_url_name"] = self.delete_url_name
+        return context
+
     def form_valid(self, form):
         response = super().form_valid(form)
         repository = self.object
 
         logger.info(
-            "Repository settings updated: path=%s id=%s visibility=%s",
+            "%s settings updated: path=%s id=%s visibility=%s",
+            self.log_label,
             repository.registry_path,
             repository.pk,
             repository.visibility,
+            extra={"repo_id": repository.pk},
         )
         messages.success(self.request, f"Repository {repository.registry_path} has been updated.")
         return response
@@ -107,6 +120,10 @@ class RepositoryDeleteView(RegularUserRequiredMixin, DeleteView):
     template_name = "repositories/repository_confirm_delete.html"
     context_object_name = "repository"
     success_url = reverse_lazy("repositories:list")
+    # Overridden by OfficialRepositoryDeleteView (issue #28).
+    settings_url_name = "repositories:settings"
+    delete_url_name = "repositories:delete"
+    log_label = "Repository"
 
     def get_queryset(self):
         return Repository.objects.filter(owner=self.request.user).select_related("owner")
@@ -116,6 +133,12 @@ class RepositoryDeleteView(RegularUserRequiredMixin, DeleteView):
         kwargs["repository"] = self.object
         return kwargs
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["settings_url_name"] = self.settings_url_name
+        context["delete_url_name"] = self.delete_url_name
+        return context
+
     def form_valid(self, form):
         path = self.object.registry_path
         repository_id = self.object.pk
@@ -124,7 +147,8 @@ class RepositoryDeleteView(RegularUserRequiredMixin, DeleteView):
             deleted_manifests = get_registry_client().delete_repository(path)
         except RegistryError as error:
             logger.warning(
-                "Registry unavailable, repository not deleted: path=%s id=%s error=%s",
+                "Registry unavailable, %s not deleted: path=%s id=%s error=%s",
+                self.log_label.lower(),
                 path,
                 repository_id,
                 error,
@@ -140,7 +164,8 @@ class RepositoryDeleteView(RegularUserRequiredMixin, DeleteView):
         response = super().form_valid(form)
 
         logger.info(
-            "Repository deleted: path=%s id=%s manifests=%s",
+            "%s deleted: path=%s id=%s manifests=%s",
+            self.log_label,
             path,
             repository_id,
             deleted_manifests,
@@ -173,6 +198,91 @@ class UserRepositoryListView(RegularUserRequiredMixin, ListView):
         return (
             Repository.objects
             .filter(owner=self.request.user)
+            .select_related("owner")
+            .annotate(star_count=Count("starred_by"))
+            .order_by("-updated_at", "-pk")
+        )
+
+
+class OfficialRepositoryCreateView(AdminRequiredMixin, CreateView):
+    """Admins create official repositories, addressed only by ``name`` (issue #28)."""
+
+    model = Repository
+    form_class = OfficialRepositoryForm
+    template_name = "repositories/repository_form.html"
+    success_url = reverse_lazy("repositories:official_list")
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["owner"] = self.request.user
+        return kwargs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["form_title"] = "Create official repository"
+        context["form_url_name"] = "repositories:official_create"
+        context["is_official_form"] = True
+        return context
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        repository = self.object
+
+        logger.info(
+            "Official repository created: path=%s id=%s visibility=%s",
+            repository.registry_path,
+            repository.pk,
+            repository.visibility,
+            extra={"repo_id": repository.pk},
+        )
+        messages.success(self.request, f"Official repository {repository.registry_path} has been created.")
+        return response
+
+
+class OfficialRepositorySettingsView(AdminRequiredMixin, RepositorySettingsView):
+    """Any admin changes the description and visibility of any official repository."""
+
+    settings_url_name = "repositories:official_settings"
+    delete_url_name = "repositories:official_delete"
+    log_label = "Official repository"
+
+    def get_queryset(self):
+        return Repository.objects.filter(is_official=True).select_related("owner")
+
+
+class OfficialRepositoryDeleteView(AdminRequiredMixin, RepositoryDeleteView):
+    """Any admin deletes any official repository, with its images in the registry."""
+
+    success_url = reverse_lazy("repositories:official_list")
+    settings_url_name = "repositories:official_settings"
+    delete_url_name = "repositories:official_delete"
+    log_label = "Official repository"
+
+    def get_queryset(self):
+        return Repository.objects.filter(is_official=True).select_related("owner")
+
+
+@method_decorator(vary_on_headers("HX-Request", "HX-History-Restore-Request"), name="dispatch")
+class OfficialRepositoryListView(AdminRequiredMixin, ListView):
+    """All official repositories, public and private, for admins."""
+
+    template_name = "repositories/official_repository_list.html"
+    context_object_name = "repositories"
+    paginate_by = 12
+
+    def get_template_names(self):
+        is_htmx = self.request.headers.get("HX-Request") == "true"
+        is_history_restore = self.request.headers.get("HX-History-Restore-Request") == "true"
+
+        if is_htmx and not is_history_restore:
+            return ["repositories/partials/official_repository_content.html"]
+
+        return [self.template_name]
+
+    def get_queryset(self):
+        return (
+            Repository.objects
+            .filter(is_official=True)
             .select_related("owner")
             .annotate(star_count=Count("starred_by"))
             .order_by("-updated_at", "-pk")
@@ -260,18 +370,7 @@ class RepositoryDetailView(DetailView):
     context_object_name = "repository"
 
     def get_queryset(self):
-        queryset = (
-            Repository.objects
-            .select_related("owner")
-            .annotate(star_count=Count("starred_by"))
-        )
-
-        user = self.request.user
-
-        if user.is_authenticated:
-            return queryset.filter(Q(visibility=Visibility.PUBLIC) | Q(owner=user))
-
-        return queryset.filter(visibility=Visibility.PUBLIC)
+        return visible_repositories(self.request.user).annotate(star_count=Count("starred_by"))
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -348,15 +447,20 @@ def normalize_tag_sort(value):
 
 
 def visible_repositories(user):
-    """Repositories ``user`` may view: public ones, and their own private ones.
+    """Repositories ``user`` may view on the repository and tags pages.
 
-    The same rules as ``RepositoryDetailView``; others get 404, so a private
-    repository does not reveal that it exists.
+    Public ones, the user's own private ones and, for admins, also private
+    official repositories (the same rules as ``registry_auth.granted_actions``).
+    Others get 404, so a private repository does not reveal that it exists.
+    Explore does not use this: it lists only public repositories.
     """
     queryset = Repository.objects.select_related("owner")
-    if user.is_authenticated:
-        return queryset.filter(Q(visibility=Visibility.PUBLIC) | Q(owner=user))
-    return queryset.filter(visibility=Visibility.PUBLIC)
+    if not user.is_authenticated:
+        return queryset.filter(visibility=Visibility.PUBLIC)
+    visible = Q(visibility=Visibility.PUBLIC) | Q(owner=user)
+    if user.is_admin:
+        visible |= Q(is_official=True)
+    return queryset.filter(visible)
 
 
 @method_decorator(vary_on_headers("HX-Request", "HX-History-Restore-Request"), name="dispatch")

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+
+{% block title %}Official repositories | Docker Hub{% endblock %}
+
+{% block content %}
+    <section aria-labelledby="official-repositories-title">
+        <div class="section-header">
+            <h1 id="official-repositories-title">Official repositories</h1>
+
+            <a href="{% url 'repositories:official_create' %}" class="button-primary button-inline">
+                Create official repository
+            </a>
+        </div>
+
+        {% include "repositories/partials/official_repository_content.html" %}
+    </section>
+{% endblock %}

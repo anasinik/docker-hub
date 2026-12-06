@@ -9,7 +9,7 @@
             <code>{{ repository.registry_path }}</code>
         </p>
 
-        <form method="post" action="{% url 'repositories:settings' repository.pk %}">
+        <form method="post" action="{% url settings_url_name repository.pk %}">
             {% csrf_token %}
 
             {% if form.non_field_errors %}
@@ -41,7 +41,7 @@
             <p class="danger-text">
                 Deleting a repository removes it with all its data. This cannot be undone.
             </p>
-            <a href="{% url 'repositories:delete' repository.pk %}" class="button-primary button-inline button-danger">
+            <a href="{% url delete_url_name repository.pk %}" class="button-primary button-inline button-danger">
                 Delete repository
             </a>
         </div>

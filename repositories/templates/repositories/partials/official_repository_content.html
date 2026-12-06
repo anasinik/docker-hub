@@ -1,0 +1,4 @@
+<div id="official-repository-results">
+    {% include "repositories/partials/repository_list.html" with repositories=page_obj empty_message="There are no official repositories yet." only %}
+    {% include "partials/pagination.html" with content_id="#official-repository-results" pagination_label="Official repository pages" %}
+</div>

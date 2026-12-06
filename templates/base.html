@@ -60,6 +60,10 @@
                         Analytics
                     </a>
 
+                    <a href="{% url 'repositories:official_list' %}" class="nav-button">
+                        Official
+                    </a>
+
                 {% endif %}
                 {% if user.is_super_admin %}
                     <a href="{% url 'accounts:admin_list' %}" class="nav-button">
