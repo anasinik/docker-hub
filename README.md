@@ -50,6 +50,7 @@ The app is then available at http://127.0.0.1:8000/:
 | My repositories (regular users) | http://127.0.0.1:8000/repositories/ |
 | Create repository (regular users) | http://127.0.0.1:8000/repositories/new/ |
 | Repository tags | http://127.0.0.1:8000/repositories/&lt;id&gt;/tags/ |
+| Delete tag (owner; admins for official repositories) | http://127.0.0.1:8000/repositories/&lt;id&gt;/tags/&lt;tag id&gt;/delete/ |
 | Repository settings (owner) | http://127.0.0.1:8000/repositories/&lt;id&gt;/settings/ |
 | Delete repository (owner) | http://127.0.0.1:8000/repositories/&lt;id&gt;/delete/ |
 | Official repositories (admins) | http://127.0.0.1:8000/repositories/official/ |
@@ -219,6 +220,17 @@ The list shows 25 tags per page and can be:
 - sorted with `sort`: `newest` (default, by last push), `oldest`, `name` (A-Z),
   `-name` (Z-A) or `size` (largest first, tags without a size last). Changing
   the sort refreshes the list at once; unknown values fall back to `newest`.
+
+The owner of a repository (any admin for an official repository) deletes a tag
+with the "Delete" button next to it in the tag list, at
+`/repositories/<id>/tags/<tag id>/delete/`; everyone else gets 404. The registry
+deletes images by digest, not single tags, so every other tag of the repository
+that points to the same image (same digest) is deleted too; the confirmation
+page lists these tags. The tags are removed from the list right away. If the
+registry cannot be reached, nothing is deleted and the page shows an error.
+Deleting uses the digest from the last sync, so a tag that was just pushed again
+may come back after the next sync. Disk space is freed only by the registry's
+garbage collector, see [Deleting images](#deleting-images).
 
 The owner can change a repository's description and visibility at
 `/repositories/<id>/settings/` (the "Settings" button on the repository page).
