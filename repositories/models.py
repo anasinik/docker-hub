@@ -152,3 +152,15 @@ class Tag(models.Model):
 
     def __str__(self):
         return f"{self.repository.registry_path}:{self.name}"
+
+    def tags_with_same_digest(self):
+        """Other tags of the same repository that point to the same image (digest).
+
+        The registry deletes manifests by digest, so deleting this tag also
+        deletes these tags.
+        """
+        return (
+            Tag.objects.filter(repository_id=self.repository_id, digest=self.digest)
+            .exclude(pk=self.pk)
+            .order_by("name")
+        )

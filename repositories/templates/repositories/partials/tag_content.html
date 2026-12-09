@@ -51,6 +51,9 @@
                         <th scope="col">Digest</th>
                         <th scope="col">Size</th>
                         <th scope="col">Last pushed</th>
+                        {% if can_delete_tags %}
+                            <th scope="col"><span class="visually-hidden">Actions</span></th>
+                        {% endif %}
                     </tr>
                 </thead>
 
@@ -76,6 +79,17 @@
                             <td class="tag-date">
                                 {{ tag.pushed_at|date:"M j, Y H:i" }}
                             </td>
+
+                            {% if can_delete_tags %}
+                                <td class="tag-actions">
+                                    {# A full page, not swapped into #tag-content by hx-boost. #}
+                                    <a href="{% url 'repositories:tag_delete' repository.pk tag.pk %}"
+                                       class="button-primary button-inline button-danger"
+                                       hx-boost="false">
+                                        Delete
+                                    </a>
+                                </td>
+                            {% endif %}
                         </tr>
                     {% endfor %}
                 </tbody>

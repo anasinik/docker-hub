@@ -7,9 +7,10 @@ import logging
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import authenticate
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
 from django.db.models import Case, Count, F, IntegerField, Q, Value, When
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse, reverse_lazy
 from django.utils.decorators import method_decorator
@@ -463,6 +464,19 @@ def visible_repositories(user):
     return queryset.filter(visible)
 
 
+def can_manage_repository(user, repository):
+    """Whether ``user`` may manage ``repository`` (e.g. delete its tags).
+
+    Any admin manages an official repository; a user repository is managed
+    only by its owner (admins have no rights there, as in ``granted_actions``).
+    """
+    if not user.is_authenticated:
+        return False
+    if repository.is_official:
+        return user.is_admin
+    return repository.owner_id == user.pk
+
+
 @method_decorator(vary_on_headers("HX-Request", "HX-History-Restore-Request"), name="dispatch")
 class RepositoryTagListView(ListView):
     """All tags of a repository, filtered by name (``q``) and sorted (``sort``).
@@ -507,7 +521,85 @@ class RepositoryTagListView(ListView):
         context["querystring"] = query_params.urlencode()
         context["total_tags"] = self.repository.tags.count()
         context["registry_host"] = settings.REGISTRY_PUBLIC_HOST
+        context["can_delete_tags"] = can_manage_repository(self.request.user, self.repository)
         return context
+
+
+class TagDeleteView(LoginRequiredMixin, View):
+    """Delete a tag: the owner of a user repository, any admin for an official one.
+
+    The registry (registry:2) deletes manifests by digest, not single tags, so
+    every tag of the repository with the same digest is deleted too; the
+    confirmation page lists them. Users who may not manage the repository get
+    404, so a private repository does not reveal that it exists. If the
+    registry cannot be reached, nothing is deleted (503).
+    """
+
+    template_name = "repositories/tag_confirm_delete.html"
+    http_method_names = ["get", "post"]
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.user.is_authenticated:
+            self.repository = get_object_or_404(Repository.objects.select_related("owner"), pk=kwargs["pk"])
+            if not can_manage_repository(request.user, self.repository):
+                raise Http404("No repository found matching the query")
+            self.tag = get_object_or_404(Tag, pk=kwargs["tag_pk"], repository=self.repository)
+        # LoginRequiredMixin.dispatch redirects anonymous users to the login page.
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_context_data(self):
+        return {
+            "repository": self.repository,
+            "tag": self.tag,
+            "same_digest_tags": list(self.tag.tags_with_same_digest()),
+        }
+
+    def get(self, request, pk, tag_pk):
+        return render(request, self.template_name, self.get_context_data())
+
+    def post(self, request, pk, tag_pk):
+        repository = self.repository
+        tag = self.tag
+        path = repository.registry_path
+
+        try:
+            deleted_manifest = get_registry_client().delete_manifest(path, tag.digest)
+        except RegistryError as error:
+            logger.warning(
+                "Registry unavailable, tag not deleted: path=%s tag=%s digest=%s error=%s",
+                path,
+                tag.name,
+                tag.digest,
+                error,
+                extra={"repo_id": repository.pk},
+            )
+            messages.error(
+                request,
+                "The container registry is not available, so the tag could not be deleted. "
+                "The tag was kept; please try again later.",
+            )
+            return render(request, self.template_name, self.get_context_data(), status=503)
+
+        # False means the registry no longer has the manifest (404), so the
+        # rows are stale and are deleted as well.
+        deleted_tags = Tag.objects.filter(repository=repository, digest=tag.digest)
+        names = sorted(deleted_tags.values_list("name", flat=True))
+        deleted_tags.delete()
+
+        logger.info(
+            "Tag deleted: path=%s tags=%s digest=%s registry_deleted=%s",
+            path,
+            ",".join(names),
+            tag.digest,
+            deleted_manifest,
+            extra={"repo_id": repository.pk},
+        )
+        others = [name for name in names if name != tag.name]
+        message = f"Tag {path}:{tag.name} has been deleted."
+        if others:
+            message += f" Also deleted (same image): {', '.join(others)}."
+        messages.success(request, message)
+        return redirect("repositories:tags", pk=repository.pk)
 
 
 def token_error(status, code, description):
