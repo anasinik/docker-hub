@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+
+{% block title %}Delete tag · {{ repository.registry_path }}:{{ tag.name }} · Docker Hub{% endblock %}
+
+{% block content %}
+    <section class="form-card">
+        <h1>Delete tag</h1>
+        <p class="form-intro">
+            <code>{{ repository.registry_path }}:{{ tag.name }}</code>
+        </p>
+
+        <p class="help-text">
+            Digest: <code class="tag-digest">{{ tag.digest }}</code>
+        </p>
+
+        {% if same_digest_tags %}
+            <div class="form-errors" role="alert">
+                <p>These tags point to the same image and will be deleted too:</p>
+                <ul class="same-digest-tags">
+                    {% for other in same_digest_tags %}
+                        <li><code>{{ repository.registry_path }}:{{ other.name }}</code></li>
+                    {% endfor %}
+                </ul>
+            </div>
+        {% endif %}
+
+        <p class="danger-text">
+            This deletes the image from the registry. This cannot be undone.
+        </p>
+
+        <form method="post" action="{% url 'repositories:tag_delete' repository.pk tag.pk %}">
+            {% csrf_token %}
+            <button type="submit" class="button-primary button-danger">Delete tag</button>
+        </form>
+
+        <p class="auth-switch">
+            <a href="{% url 'repositories:tags' repository.pk %}">Cancel</a>
+        </p>
+    </section>
+{% endblock %}
