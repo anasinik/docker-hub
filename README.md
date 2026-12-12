@@ -3,6 +3,23 @@
 A simplified Docker Hub web application built with Django, developed for the
 Software Configuration Management course.
 
+## Deployment
+
+To run the whole system (app, PostgreSQL, Redis, registry, Elasticsearch and
+NGINX) with Docker Compose, follow **[docs/deployment.md](docs/deployment.md)**.
+In short:
+
+```bash
+# .env with DJANGO_SECRET_KEY, POSTGRES_PASSWORD, ELASTIC_PASSWORD, REGISTRY_EVENTS_TOKEN
+# HTTPS certificates in docker/nginx/certs/ (mkcert), registry keys in docker/registry/auth/
+docker compose up -d
+docker compose exec django cat /app/secrets/superadmin_password.txt
+```
+
+The super admin's initial password is in `/app/secrets/superadmin_password.txt`
+in the `django` container. Sign in at https://localhost/accounts/login/ as
+`superadmin` and change it.
+
 ## Project structure
 
 ```
@@ -13,7 +30,7 @@ repositories/   Image repositories (create, list own, edit settings, delete, ...
 analytics/      Log analytics: Elasticsearch connection, log index, log shipping and query language
 templates/      Shared templates (base.html)
 static/         Shared static files
-docs/           Class diagram, log query language
+docs/           Deployment guide, class diagram, log query language
 docker/         Configuration of the docker containers
 ```
 
@@ -293,6 +310,8 @@ for the full list.
 | `ELASTIC_PASSWORD` | | Password of the `elastic` user; required by `docker compose` |
 | `LOG_SHIP_FILE` | `<DJANGO_LOG_DIR>/app.json.log` | File that `ship_logs` sends to Elasticsearch |
 | `LOG_SHIP_BATCH_SIZE` | `500` | Log entries per bulk request |
+| `LOG_SHIP_INTERVAL` | `5` | Seconds between shipments of the `ship_logs` compose service |
+| `APP_IMAGE` | `dockerhub-app` | Image of the `django` and `ship_logs` compose services; a published release such as `sinikana/dockerhub-app:<version>` (see [docs/deployment.md](docs/deployment.md#published-image)) |
 | `ELASTICSEARCH_URL` | `http://localhost:9200` | Elasticsearch address (`http://elasticsearch:9200` inside compose) |
 | `ELASTICSEARCH_USERNAME` | `elastic` | Elasticsearch user |
 | `ELASTICSEARCH_LOG_INDEX` | `dockerhub-logs` | Index that stores the logs |
@@ -496,6 +515,9 @@ The registry is accessible to external Docker clients through the Nginx reverse 
 Django accesses the registry directly through the internal Docker network using `http://registry:5000`.
 
 ### Local HTTPS setup
+
+These steps are also part of the full deployment in
+[docs/deployment.md](docs/deployment.md), which runs the app in Docker as well.
 
 Install [mkcert](https://github.com/FiloSottile/mkcert) and initialize its local CA:
 

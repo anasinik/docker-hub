@@ -44,7 +44,9 @@ services:
 
   django:
     build: .
-    image: dockerhub-app
+    # Built locally by default; set APP_IMAGE in .env to run a published
+    # release instead, e.g. sinikana/dockerhub-app:0.2 (see docs/deployment.md).
+    image: ${APP_IMAGE:-dockerhub-app}
     container_name: dockerhub-django
     environment:
       <<: *django-env
@@ -69,7 +71,7 @@ services:
     restart: unless-stopped
 
   ship_logs:
-    image: dockerhub-app
+    image: ${APP_IMAGE:-dockerhub-app}
     container_name: dockerhub-ship-logs
     command: ["python", "manage.py", "ship_logs", "--interval", "${LOG_SHIP_INTERVAL:-5}"]
     environment:
